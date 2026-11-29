@@ -96,7 +96,11 @@ export async function renderSettings(main, ctx) {
       h('dt', { text: 'Database version' }), h('dd', { text: String(DB_VERSION) }),
       h('dt', { text: 'Accounting rules' }), h('dd', { text: 'v1' })));
 
-  mount(main, h('div', { class: 'stack' }, security, backup, data, danger, about));
+  const reference = h('ul', { class: 'list' },
+    h('li', {}, h('a', { class: 'list-item', href: '#/categories' }, icon('tag'), h('span', { class: 'grow', text: 'Categories' }), icon('chevron'))),
+    h('li', {}, h('a', { class: 'list-item', href: '#/fx' }, icon('globe'), h('span', { class: 'grow', text: 'FX rates' }), icon('chevron'))));
+
+  mount(main, h('div', { class: 'stack' }, reference, security, backup, data, danger, about));
 }
 
 async function changePassphraseFlow(ctx) {

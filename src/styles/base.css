@@ -34,3 +34,15 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Browser surfaces carry the palette too. */
+::selection { background: var(--accent-soft); color: var(--text); }
+input, textarea { caret-color: var(--accent); }
+html { scrollbar-color: var(--border) transparent; accent-color: var(--accent); }
+a { text-underline-offset: 0.18em; }
+.block { display: block; }
+.align-end { text-align: right; }
+.tone-positive { color: var(--positive); }
+.tone-negative { color: var(--negative); }
+.tone-warning { color: var(--warning); }
+.tone-transfer, .tone-muted { color: var(--text-2); }

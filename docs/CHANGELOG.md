@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-11-29 — Phase 03: core financial management
+
+### Added
+- Core engine (pure, tested): integer money with banker's rounding, KL-time dates, FX lookup, double-entry posting builder, balances/register, monthly summary, duplicate detection, recurring schedules with month-end clamping, budget vs actual.
+- Accounts: cash, bank, e-wallet, fixed deposit, brokerage cash, credit card; opening balances; archive; register with running balance; inline reconcile with adjustment.
+- Transactions: expense, income, transfer (incl. cross-currency with FX difference), card payment, refund, split; edit, void, delete with undo; duplicate warning; idempotent saves.
+- Recurring templates with due items to confirm or skip (never auto-posted).
+- Monthly budgets inline, copy last month, 6-month average.
+- Categories editor (parent, essential, fixed, archive) and FX rates screen.
+- Home: available cash, month summary, due items, recent transactions, onboarding.
+
+### Fixed (code review)
+- Opening balance validated before an account is created; dates validated; categories limited to two levels; budget copy/average replaces instead of merging; unreadable or negative budgets refused; account class locked once used; upcoming recurring respects confirmed/skipped; register balance as of today; amounts keep their value when switching to a currency with different decimals; archived accounts never preselected.
+
+
 ### Added
 - GitHub Pages deployment via Actions (tests gate the deploy; only app files are published). D13 decided.
 

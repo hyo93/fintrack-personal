@@ -3,10 +3,13 @@ import { h } from './dom.js';
 
 export function toast(message, { type = 'info', action, timeout = 5000 } = {}) {
   const host = document.getElementById('toasts');
+  // One message at a time: a stack of old toasts only hides the page.
+  for (const old of host.querySelectorAll('.toast:not([data-sticky])')) old.remove();
   const el = h('div', { class: `toast toast-${type}`, role: type === 'error' ? 'alert' : 'status' },
     h('span', { text: message }),
     action && h('button', { class: 'btn btn-text', type: 'button', text: action.label, onClick: () => { action.fn(); el.remove(); } })
   );
+  if (!timeout) el.dataset.sticky = ''; // e.g. "update available" stays until acted on
   host.append(el);
   if (timeout) setTimeout(() => el.remove(), timeout);
   return el;

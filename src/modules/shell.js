@@ -22,7 +22,7 @@ export const SECONDARY = [
 const isSecondary = (r) => SECONDARY.some(([id]) => id === r);
 
 // Returns the <main> element for the route's view to fill.
-export function renderShell(root, { route, title, onLock }) {
+export function renderShell(root, { route, title, onLock, showAdd = true, addHref = '#/transactions/new' }) {
   const navLink = ([id, label, ic], cls) =>
     h('a', { class: cls, href: `#/${id}`, 'aria-current': id === route ? 'page' : null }, icon(ic), h('span', { text: label }));
 
@@ -36,8 +36,10 @@ export function renderShell(root, { route, title, onLock }) {
       h('div', { class: 'spacer' }),
       h('a', { class: 'nav', href: '#/lock', onClick: (e) => { e.preventDefault(); onLock(); } }, icon('lock'), h('span', { text: 'Lock' }))),
     h('header', { class: 'topbar' },
-      h('h1', { text: title }),
-      h('button', { class: 'btn btn-text', type: 'button', 'aria-label': 'Lock FinTrack', onClick: onLock }, icon('lock'), h('span', { class: 'small', text: 'Lock' }))),
+      h('h1', { id: 'page-title', text: title }),
+      h('div', { class: 'row topbar-actions' },
+        showAdd && h('a', { class: 'btn btn-primary btn-sm', href: addHref }, icon('plus'), h('span', { text: 'Add' })),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Lock FinTrack', title: 'Lock', onClick: onLock }, icon('lock')))),
     main,
     h('nav', { class: 'tabbar', 'aria-label': 'Main' },
       PRIMARY.map(([id, label, ic]) =>

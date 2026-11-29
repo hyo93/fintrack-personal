@@ -64,7 +64,10 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | 2026-11-29 | 0.2.0 | `npm test` (unit + integration, fake-indexeddb) | 35 | 0 | SEC-01–07, SEC-09 (static check), AC-2.7 migrations, backup reminders, SW shell coverage |
 | 2026-11-29 | 0.2.0 | Manual, Chrome on macOS, localhost | 9 | 0 | Setup → encrypted IndexedDB dump (no plaintext) → reload + unlock → wrong passphrase rejected → export backup → wipe → restore on new vault (wrong backup passphrase rejected, setting restored) → server stopped, app loads + unlocks offline → 500px layout, no horizontal scroll → no app console errors / CSP violations |
 
-### M2 status (2026-11-29)
+| 2026-11-29 | 0.3.0 | `npm test` | 77 | 0 | Phase 03: TC-01, TC-04, TC-05, TC-14, TC-15, TC-16, TC-17, TC-18, TC-21, cross-currency FX, duplicates, budgets, reconcile, services on encrypted repo |
+| 2026-11-29 | 0.3.0 | Manual, Chrome, 390px + 1440px | 8 | 0 | Accounts via form (bank, cash, card owed) → expense/income/card purchase/card payment via form → balances & monthly totals hand-checked → duplicate warning + Save anyway → type switch clears category → recurring rent (Dec 1 upcoming) → inline budgets, honest totals → reconcile shows difference |
+
+### M2 status: ✅ accepted 2026-11-29
 
 | AC | Result | Evidence |
 |---|---|---|
@@ -75,7 +78,23 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | AC-2.5 | ✅ | SEC-03 + header-tamper test |
 | AC-2.6 | ✅ | SEC-04; manual IndexedDB dump |
 | AC-2.7 | ✅ | 4 migration tests incl. forced failures and snapshot rollback |
-| AC-2.8 | ⚠️ Not yet verified | Code in place (idle timer + visibility check); needs a manual wait test |
+| AC-2.8 | ✅ | Owner verified on phone 2026-11-29 (1-minute auto-lock) |
 | AC-2.9 | ✅ | vault.test recovery + passphrase change |
-| AC-2.10 | ⚠️ Partial | Layout checked at 500px (Chrome's minimum window width) and 1440px; 360px and installability need a phone |
+| AC-2.10 | ✅ | Owner verified on phone 2026-11-29: layout, Add to Home Screen; 1440px desktop checked |
 | AC-2.11 | ✅ | No CSP violations; shell.test confirms no external URLs |
+
+### M3 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-3.1 | ✅ | finance.test edit/void/delete/undo; manual form flows |
+| AC-3.2 | ✅ | TC-01, TC-05; manual (card payment not in expenses) |
+| AC-3.3 | ✅ | finance.test opening balances; ledger.test register |
+| AC-3.4 | ✅ | finance.test "summary equals sum of its transactions" |
+| AC-3.5 | ✅ | TC-14 (incl. concurrent saves), TC-15 |
+| AC-3.6 | ✅ | finance.test + schedule.test; manual warning |
+| AC-3.7 | ✅ | schedule.test budget; copy-last-month / 6-month average in UI |
+| AC-3.8 | ✅ | finance.test reconcile; manual difference preview |
+| AC-3.9 | ✅ | ledger.test + finance.test FX |
+| AC-3.10 | ✅ | Expense = open form → amount → category chip → Save (account/date default) |
+| Owner phone check | ⏳ | Pending owner test on phone after deploy |

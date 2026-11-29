@@ -9,24 +9,31 @@ import { renderSetup, renderUnlock } from './modules/lock/view.js';
 import { renderShell, PRIMARY, SECONDARY } from './modules/shell.js';
 import { renderHome, renderMore, placeholder } from './modules/pages.js';
 import { renderSettings } from './modules/settings/view.js';
+import { renderTransactions } from './modules/transactions/view.js';
+import { renderAccounts } from './modules/accounts/view.js';
+import { renderBudget } from './modules/budget/view.js';
+import { renderRecurring } from './modules/recurring/view.js';
+import { renderCategories, renderFx } from './modules/settings/reference.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 
 const ROUTES = {
   home: renderHome,
-  transactions: placeholder('Transactions', 'list', 3, 'Record income, expenses, transfers and card payments.'),
+  transactions: renderTransactions,
   forecast: placeholder('Forecast', 'forecast', 5, '12-month cashflow projection and emergency runway.'),
   wealth: placeholder('Wealth', 'wealth', 4, 'Net worth, investments, EPF, property and loans.'),
   more: renderMore,
-  accounts: placeholder('Accounts', 'wallet', 3, 'Cash, bank, e-wallet and card accounts.'),
-  budget: placeholder('Budget', 'chart', 3, 'Monthly budget versus actual spending.'),
-  recurring: placeholder('Recurring', 'repeat', 3, 'Bills and income that repeat.'),
+  accounts: renderAccounts,
+  budget: renderBudget,
+  recurring: renderRecurring,
+  categories: renderCategories,
+  fx: renderFx,
   contracts: placeholder('Contracts', 'briefcase', 5, 'Offshore contracts from expected to received.'),
   goals: placeholder('Goals', 'target', 6, 'Emergency fund, baby fund and other goals.'),
   reports: placeholder('Reports', 'file', 7, 'Cashflow, net worth and spending reports.'),
   settings: renderSettings
 };
-const TITLES = Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label]));
+const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label])), categories: 'Categories', fx: 'FX rates' };
 
 const root = document.getElementById('app');
 const state = { db: null, meta: null, repo: null, lastActivity: Date.now(), timer: null, renderSeq: 0 };
@@ -38,6 +45,15 @@ const ctx = {
   get repo() { return state.repo; },
   lock,
   rerender: render,
+  params: { path: [], query: new URLSearchParams() },
+  navigate(hash) {
+    if (location.hash === hash) render();
+    else location.hash = hash;
+  },
+  setTitle(text) {
+    const el = document.getElementById('page-title');
+    if (el) el.textContent = text;
+  },
   async reload() {
     await state.repo.load();
     render();
@@ -102,10 +118,20 @@ function lock({ silent = false } = {}) {
 
 async function render() {
   if (!state.repo) return;
-  const route = (location.hash.match(/^#\/([a-z]+)/) || [])[1] || 'home';
-  const view = ROUTES[route] || ROUTES.home;
+  // #/route/a/b?x=1 -> route, path [a, b], query
+  const [pathPart, queryPart = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const [route = 'home', ...path] = pathPart.split('/').filter(Boolean);
+  const known = ROUTES[route] ? route : 'home';
+  ctx.params = { path, query: new URLSearchParams(queryPart) };
   const seq = ++state.renderSeq;
-  const main = renderShell(root, { route, title: TITLES[route] || 'Home', onLock: () => lock() });
+  // On an account page, Add starts a transaction for that account.
+  const onAccount = known === 'accounts' && path[0] && path[0] !== 'new' && !path[1];
+  const main = renderShell(root, {
+    route: known, title: TITLES[known], onLock: () => lock(),
+    showAdd: !(known === 'transactions' && path.length),
+    addHref: onAccount ? `#/transactions/new?account=${path[0]}&return=accounts/${path[0]}` : '#/transactions/new'
+  });
+  const view = ROUTES[known];
   try {
     await view(main, ctx);
   } catch (e) {
