@@ -1,6 +1,6 @@
 # FinTrack Personal — Accounting Rules
 
-**Status:** Draft for M1 approval · **Rules version:** 1
+**Status:** Approved (M1, 2026-11-29) · **Rules version:** 1
 This document is the single source of truth for every number the app shows. When code and this document disagree, the code is wrong. Every rule has an ID (`AR-x.y`) that tests reference.
 
 ---

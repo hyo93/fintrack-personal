@@ -1,6 +1,6 @@
 # FinTrack Personal — Product Requirements Document
 
-**Status:** Draft for M1 approval · **Version:** 0.1 · **Date:** 2026-11-29
+**Status:** Approved (M1, 2026-11-29) · **Version:** 0.1 · **Date:** 2026-11-29
 **Related:** [SYSTEM_ARCHITECTURE](SYSTEM_ARCHITECTURE.md) · [DATABASE_SCHEMA](DATABASE_SCHEMA.md) · [ACCOUNTING_RULES](ACCOUNTING_RULES.md) · [UI_SPECIFICATION](UI_SPECIFICATION.md) · [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md)
 
 ---
@@ -95,7 +95,9 @@ Multi-user, multi-household and accountant access are **out of scope**.
 
 ## 8. Decisions requiring approval (M1 gate)
 
-Each has a recommended default that the rest of the specs assume. Approve or override before Phase 02.
+Each has a recommended default that the rest of the specs assume.
+
+**2026-11-29: D1–D12 all approved by the owner as recommended.** D13 (hosting for a private repo) is open and will be decided in Phase 02; the GitHub Pages references in SYSTEM_ARCHITECTURE §10 depend on it.
 
 | ID | Decision | Recommended default | Alternative |
 |---|---|---|---|

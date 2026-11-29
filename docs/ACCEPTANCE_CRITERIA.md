@@ -1,6 +1,6 @@
 # FinTrack Personal — Acceptance Criteria
 
-**Status:** Draft for M1 approval
+**Status:** Approved (M1, 2026-11-29)
 A milestone is accepted only when **every** criterion below is verified and recorded in [TEST_PLAN](TEST_PLAN.md) with a pass result. Criteria marked 🔒 are release-blocking even if everything else passes. IDs `AC-<milestone>.<n>`.
 
 ---
