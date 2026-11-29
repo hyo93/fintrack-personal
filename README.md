@@ -13,7 +13,7 @@ Built with Specification-Driven Development. Specs live in [`docs/`](docs/):
 - [Test Plan](docs/TEST_PLAN.md)
 - [Changelog](docs/CHANGELOG.md)
 
-**Status:** v1.1.0: personalised for the owner (docs/PERSONALIZATION.md). v1.0 owner checks still pending.
+**Status:** v1.2.0: personalised for the owner, Commitments tab, visual dashboard (docs/PERSONALIZATION.md). v1.0 owner checks still pending.
 
 ## Run locally
 

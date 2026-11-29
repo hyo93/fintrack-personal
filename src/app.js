@@ -19,8 +19,9 @@ import { renderContracts } from './modules/contracts/view.js';
 import { renderForecast } from './modules/forecast/view.js';
 import { renderGoals } from './modules/goals/view.js';
 import { renderReports } from './modules/reports/view.js';
+import { renderCommitments } from './modules/commitments/view.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const ROUTES = {
   home: renderHome,
@@ -37,6 +38,7 @@ const ROUTES = {
   contracts: renderContracts,
   goals: renderGoals,
   reports: renderReports,
+  commitments: renderCommitments,
   settings: renderSettings
 };
 const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label])), categories: 'Categories', fx: 'FX rates' };

@@ -26,6 +26,13 @@ test('D2 sign-off reserve: 3 months minimum, 6 comfortable, plus baby still to s
   assert.equal(ok.aboveTarget, 500_000);
 });
 
+test('reserve from the projection agrees with the runway', () => {
+  // Spending RM 16,800/month: 6 months need 100,800 even though the essential burn is lower.
+  const r = signOffReserve({ burn: 1_078_300, cash: 9_542_600, needMin: 5_040_000, needTarget: 10_080_000, babyToSave: 900_000 });
+  assert.equal(r.status, 'minimum');
+  assert.equal(r.target, 10_980_000);
+});
+
 test('no-income table picks the month 3/6/12 ahead', () => {
   const months = Array.from({ length: 13 }, (_, i) => ({ month: `m${i}`, closing: 100 - i * 10 }));
   assert.deepEqual(noIncomeTable({ months }).map((r) => [r.endMonth, r.cash]), [['m3', 70], ['m6', 40], ['m12', -20]]);

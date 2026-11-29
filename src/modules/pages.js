@@ -4,19 +4,16 @@ import { formatDateTime } from '../core/format.js';
 import { backupStatus } from '../core/backup-status.js';
 import { exportFlow } from './backup/dialogs.js';
 import { SECONDARY } from './shell.js';
-import { lookups, positionFor, netWorthAt } from './finance.js';
+import { lookups, positionFor, netWorthAt, commitmentsStatus } from './finance.js';
+import { projectCashflow } from '../core/forecast.js';
+import { runwayGauge, reserveMeter, cashCurve, workTimeline } from '../components/viz.js';
+import { compact, stackedBar } from '../components/chart.js';
 import { monthEnd } from '../core/reports.js';
 import { runwayText } from './forecast/view.js';
 import { money, txRow, progress } from './ui.js';
 import { monthlySummary } from '../core/summary.js';
 import { dueItems } from '../core/recurring.js';
 import { todayISO, monthOf, formatMonth, formatDate, addMonths, diffDays } from '../core/dates.js';
-
-const RESERVE_TEXT = {
-  short: { cls: 'alert-danger', title: 'Below your minimum reserve' },
-  minimum: { cls: 'alert-warning', title: 'Minimum reserve covered' },
-  comfortable: { cls: 'alert-ok', title: 'Comfortable reserve' }
-};
 
 export async function renderHome(main, ctx) {
   const repo = ctx.repo;
@@ -60,39 +57,24 @@ export async function renderHome(main, ctx) {
   const recent = txs.filter((t) => !t.deleted).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 5);
   const dueOf = new Map(p.runway.input.contracts.map((x) => [x.contract.id, x]));
   const owedToYou = p.runway.input.contracts.filter((x) => x.contract.status === 'earned').reduce((s, x) => s + x.dueBase, 0);
-  const upcomingPay = repo.all('contracts').filter((c) => ['confirmed', 'earned'].includes(c.status))
-    .sort((a, b) => a.expectedPayDate.localeCompare(b.expectedPayDate)).slice(0, 3);
+
+  const base = projectCashflow({ ...p.runway.input, scenario: 'base' });
+  const commit = commitmentsStatus(repo, today, p.commitments);
 
   mount(main, h('div', { class: 'stack' },
     ...alerts,
-    statusLine(p.work, today),
-    runwayCard(p, fmt),
-    reserveCard(p, fmt),
-    owedToYou > 0 && h('p', { class: 'small' }, h('span', { class: 'muted', text: 'Owed to you (earned, unpaid): ' }), h('strong', { class: 'amount', text: fmt(owedToYou) })),
-    upcomingPay.length > 0 && h('section', { class: 'stack-sm' },
-      h('div', { class: 'group-head' }, h('h2', { text: 'Contract payments coming' }), h('a', { class: 'btn btn-text', href: '#/contracts', text: 'Contracts' })),
-      h('ul', { class: 'list' }, upcomingPay.map((c) => h('li', {},
-        h('a', { class: 'list-item', href: `#/contracts/${c.id}` },
-          h('div', { class: 'grow' }, h('div', { class: 'tx-title', text: c.title }),
-            h('div', { class: `tx-sub ${c.expectedPayDate < today ? 'tone-warning' : ''}`, text: `${c.status === 'earned' ? 'Earned' : 'Confirmed'} · ${c.expectedPayDate < today ? 'overdue since' : 'expected'} ${formatDate(c.expectedPayDate)}` })),
-          h('span', { class: `amount ${dueOf.get(c.id)?.missingFx ? 'tone-warning' : ''}`, text: dueOf.get(c.id)?.missingFx ? `${c.currency}: no FX rate` : fmt(dueOf.get(c.id)?.dueBase || 0) })))))),
-    babyCard(p, fmt, today),
-    commitmentsLine(p, fmt),
-    netWorthCard(repo, p, fmt, today),
+    h('div', { class: 'dash' },
+      runwayTile(p, fmt),
+      reserveTile(p, fmt),
+      timelineTile(repo, p, today, dueOf),
+      curveTile(base, fmt),
+      commitmentsTile(commit, fmt),
+      netWorthTile(repo, p, fmt, today),
+      babyTile(p, fmt, today),
+      monthTile(summary, p, fmt, month, owedToYou),
+      due.length > 0 && dueTile(due, today)),
     h('section', { class: 'stack-sm' },
-      h('div', { class: 'group-head' }, h('h2', { text: formatMonth(month) }), h('a', { class: 'btn btn-text', href: `#/transactions?month=${month}`, text: 'All transactions' })),
-      h('dl', { class: 'summary-bar' },
-        h('div', {}, h('dt', { text: 'Income' }), h('dd', { class: 'amount tone-positive', text: fmt(summary.income) })),
-        h('div', {}, h('dt', { text: 'Spent' }), h('dd', { class: 'amount', text: fmt(summary.expenses) })),
-        h('div', {}, h('dt', { text: 'Saved (12 mo)' }), h('dd', { class: 'amount', text: p.trailing.savingsRate == null ? '—' : `${Math.round(p.trailing.savingsRate * 100)}%` })))),
-    due.length > 0 && h('section', { class: 'stack-sm' },
-      h('div', { class: 'group-head' }, h('h2', { text: 'Due' }), h('a', { class: 'btn btn-text', href: '#/recurring', text: 'Recurring' })),
-      h('ul', { class: 'list' }, due.slice(0, 4).map(({ template: t, dueDate }) => h('li', {},
-        h('a', { class: 'list-item', href: `#/transactions/new?template=${t.id}&due=${dueDate}&return=home` },
-          h('div', { class: 'grow' }, h('div', { class: 'tx-title', text: t.name }), h('div', { class: 'tx-sub', text: dueDate <= today ? `Due ${formatDate(dueDate)}` : `Due ${formatDate(dueDate)} · upcoming` })),
-          h('span', { class: 'btn btn-text', text: 'Confirm' })))))),
-    h('section', { class: 'stack-sm' },
-      h('div', { class: 'group-head' }, h('h2', { text: 'Recent' })),
+      h('div', { class: 'group-head' }, h('h2', { text: 'Recent' }), h('a', { class: 'btn btn-text', href: '#/transactions', text: 'All' })),
       recent.length
         ? h('ul', { class: 'list' }, recent.map((t) => txRow(t, lk)))
         : h('div', { class: 'card stack-sm' }, h('p', { class: 'muted', text: 'No transactions yet.' }),
@@ -100,93 +82,136 @@ export async function renderHome(main, ctx) {
     h('p', { class: 'small muted footnote' }, icon('shield'), ` Encrypted on this device · Last backup ${lastBackupAt ? formatDateTime(lastBackupAt) : 'never'}`)));
 }
 
-function statusLine(w, today) {
-  const parts = [];
-  if (w.onboard) parts.push(`Onboard: ${w.onboard.title}, until ${formatDate(w.onboard.endDate)} (${diffDays(today, w.onboard.endDate)} days)`);
-  else if (w.leaveSince) parts.push(`On leave since ${formatDate(w.leaveSince)} (${diffDays(w.leaveSince, today)} days)`);
-  if (w.next) parts.push(`Next: ${w.next.title} (${w.next.status}), starts ${formatDate(w.next.startDate)}`);
-  else if (!w.onboard && (w.leaveSince)) parts.push('No next contract yet');
-  return h('a', { class: 'status-line', href: '#/contracts' }, icon('briefcase'), h('span', { text: parts.join(' · ') || 'Add your contracts (with work dates) to see your work status' }));
-}
+// ---- Dashboard tiles: a picture first, the exact number beside it.
+const tile = (cls, href, title, ...body) => h(href ? 'a' : 'section', { class: `tile ${cls}`, ...(href ? { href } : {}) },
+  h('div', { class: 'tile-head' }, h('span', { text: title }), href && icon('chevron')), ...body);
 
-function runwayCard(p, fmt) {
+function runwayTile(p, fmt) {
   const r = p.runway;
-  return h('a', { class: 'card runway runway-link', href: '#/forecast' },
-    h('p', { class: 'muted small', text: 'If no new contract comes, you can last' }),
-    h('p', { class: 'amount-xl', text: runwayText(r) }),
-    h('dl', { class: 'kv' },
-      h('dt', { text: 'Cash available today' }), h('dd', { text: fmt(p.cash.total) }),
-      h('dt', { text: 'Monthly burn' }), h('dd', { text: p.burn.total ? fmt(p.burn.total) : 'Add loans, bills or a budget' }),
-      p.tiers[2] > 0 && h('dt', { text: 'Could also sell or withdraw' }), p.tiers[2] > 0 && h('dd', { class: 'muted', text: fmt(p.tiers[2]) })),
-    p.cash.missingFx.length > 0 && h('p', { class: 'small tone-warning', text: `Excludes ${p.cash.missingFx.length} account${p.cash.missingFx.length > 1 ? 's' : ''} without an exchange rate` }));
+  return tile('t-runway', '#/forecast', 'No-contract runway',
+    runwayGauge({ value: r.obligations, beyond: r.beyondHorizon, min: p.reserve.minMonths, target: p.reserve.targetMonths, label: `If no new contract comes, cash lasts ${runwayText(r)}` }),
+    h('div', { class: 'tile-stats' },
+      stat('Cash today', fmt(p.cash.total)),
+      stat('Spending / month', p.spendPerMonth ? fmt(p.spendPerMonth) : '—'),
+      p.tiers[2] > 0 && stat('Could sell', fmt(p.tiers[2]), 'muted')),
+    p.cash.missingFx.length > 0 && h('p', { class: 'tx-sub tone-warning', text: `Not counted (no exchange rate): ${p.cash.missingFx.map((a) => a.name).join(', ')}` }));
 }
 
-// D2: cash to hold before signing off = 3–6 months of burn + baby costs still to save.
-function reserveCard(p, fmt) {
+function reserveTile(p, fmt) {
   const rs = p.reserve;
-  if (!p.burn.total) return null;
-  const t = RESERVE_TEXT[rs.status];
-  const detail = rs.status === 'short'
-    ? `Short by ${fmt(rs.shortBy)} to reach ${rs.minMonths} months.`
-    : rs.status === 'minimum'
-      ? `${fmt(rs.toTarget)} more for a comfortable ${rs.targetMonths} months.`
-      : `${fmt(rs.aboveTarget)} above ${rs.targetMonths} months: free for saving, investing or prepaying debt.`;
-  return h('a', { class: `alert reserve ${t.cls}`, href: '#/forecast' },
-    icon(rs.status === 'comfortable' ? 'check' : 'alert'),
-    h('div', { class: 'grow' },
-      h('p', {}, h('strong', { text: `Before signing off: ${t.title}` })),
-      h('p', { class: 'small', text: `Keep ${fmt(rs.minimum)} (${rs.minMonths} mo) to ${fmt(rs.target)} (${rs.targetMonths} mo)${rs.babyToSave ? `, incl. ${fmt(rs.babyToSave)} still to save for the baby` : ''}. ${detail}` })));
+  const word = { short: 'Short', minimum: 'Minimum', comfortable: 'Comfortable' }[rs.status];
+  return tile(`t-reserve rs-${rs.status}`, '#/forecast', 'Before signing off',
+    h('div', { class: 'tile-big' }, h('span', { class: `rs-word rs-${rs.status}`, text: rs.target ? word : '—' })),
+    rs.target ? reserveMeter({ cash: p.cash.total, minimum: rs.minimum, target: rs.target, fmt, minMonths: rs.minMonths, targetMonths: rs.targetMonths }) : h('p', { class: 'tx-sub', text: 'Add loans, bills or a budget to size your reserve.' }),
+    rs.target > 0 && h('p', { class: 'tx-sub', text: rs.status === 'short' ? `Short ${fmt(rs.shortBy)} for ${rs.minMonths} months` : rs.status === 'minimum' ? `${fmt(rs.toTarget)} more for ${rs.targetMonths} months` : `${fmt(rs.aboveTarget)} spare above ${rs.targetMonths} months` }),
+    rs.babyToSave > 0 && h('p', { class: 'tx-sub muted', text: `Includes ${fmt(rs.babyToSave)} baby costs still to save` }));
 }
 
-function babyCard(p, fmt, today) {
-  const b = p.baby;
-  if (!b) {
-    return h('a', { class: 'list-item card nw-line', href: '#/goals/new?type=baby' }, icon('target'),
-      h('div', { class: 'grow' }, h('div', { class: 'tx-title', text: 'Baby Fund' }), h('div', { class: 'tx-sub', text: 'Plan delivery, equipment and the first months’ costs' })), icon('chevron'));
-  }
-  const months = b.goal.targetDate ? Math.max(0, Math.round(diffDays(today, b.goal.targetDate) / 30.4)) : null;
-  return h('a', { class: 'list-item card goal-mini', href: `#/goals/${b.goal.id}` },
-    h('div', { class: 'grow stack-sm' },
-      h('div', { class: 'row-between' },
-        h('span', { class: 'tx-title', text: `Baby${b.goal.targetDate ? ` · ${formatMonth(monthOf(b.goal.targetDate))}` : ''}` }),
-        months != null && h('span', { class: 'small muted', text: `${months} month${months === 1 ? '' : 's'} to go` })),
-      progress(b.pct, b.onTrack === false ? 'near' : 'ok'),
-      h('span', { class: `tx-sub ${b.onTrack === false ? 'tone-warning' : ''}`, text: `${fmt(b.covered)} of ${fmt(b.target)}${b.requiredMonthly ? ` · needs ${fmt(b.requiredMonthly)}/month` : b.estCompletion === 'done' ? ' · fully saved' : ''}` })));
+function timelineTile(repo, p, today, dueOf) {
+  const start = monthOf(today);
+  const contracts = repo.all('contracts').filter((c) => c.status !== 'cancelled' && c.startDate && c.endDate);
+  const open = repo.all('contracts').filter((c) => ['confirmed', 'earned'].includes(c.status));
+  // A foreign contract with no exchange rate can't be valued: flag it instead of plotting "0".
+  const noFx = open.filter((c) => dueOf.get(c.id)?.missingFx);
+  const payments = open.filter((c) => !dueOf.get(c.id)?.missingFx)
+    .map((c) => ({ date: c.expectedPayDate < today ? today : c.expectedPayDate, amount: dueOf.get(c.id)?.dueBase || 0, overdue: c.expectedPayDate < today }));
+  const w = p.work;
+  const status = w.onboard ? `Onboard until ${formatDate(w.onboard.endDate, { day: 'numeric', month: 'short' })}`
+    : w.leaveSince ? `On leave ${diffDays(w.leaveSince, today)} days` : 'Work status';
+  return tile('t-timeline', '#/contracts', `${status}${w.next ? ` · next starts ${formatDate(w.next.startDate, { day: 'numeric', month: 'short' })}` : ''}`,
+    // Show at least 6 months, stretching up to 9 so the baby's due date is on the timeline.
+    workTimeline({ start, months: timelineMonths(today, p.baby?.goal.targetDate), contracts, payments, babyDate: p.baby?.goal.targetDate, today, monthLabel: (m) => formatMonth(m, 'short').split(' ')[0],
+      label: `Next 6 months: ${contracts.length} contract periods, ${payments.length} expected payments${p.baby?.goal.targetDate ? ', baby due ' + formatDate(p.baby.goal.targetDate) : ''}` }),
+    h('ul', { class: 'chart-legend tl-legend' },
+      h('li', {}, h('span', { class: 'key-swatch tl-k-work' }), 'Working'),
+      h('li', {}, h('span', { class: 'key-dot tl-k-pay' }), 'Payment due'),
+      p.baby?.goal.targetDate && h('li', {}, h('span', { class: 'key-line tl-k-baby' }), 'Baby due'),
+      h('li', {}, h('span', { class: 'key-line tl-k-today' }), 'Today')),
+    noFx.length > 0 && h('p', { class: 'tx-sub tone-warning', text: `Not shown (no exchange rate): ${noFx.map((c) => `${c.title} (${c.currency})`).join(', ')}` }));
 }
 
-function commitmentsLine(p, fmt) {
-  const c = p.commitments;
-  if (!c.total) return null;
-  const dsr = p.ratios.debtService;
-  return h('a', { class: 'list-item card nw-line', href: '#/recurring' },
-    h('div', { class: 'grow' },
-      h('div', { class: 'tx-sub', text: 'Monthly commitments' }),
-      h('div', { class: 'amount tx-title', text: fmt(c.total) })),
-    dsr != null && h('span', { class: `small ${dsr > 0.5 ? 'tone-warning' : 'muted'}`, text: `Loans take ${Math.round(dsr * 100)}% of average income` }),
-    icon('chevron'));
+function timelineMonths(today, babyDate) {
+  if (!babyDate || babyDate < today) return 6;
+  const span = (Number(babyDate.slice(0, 4)) - Number(today.slice(0, 4))) * 12 + Number(babyDate.slice(5, 7)) - Number(today.slice(5, 7)) + 1;
+  return Math.min(9, Math.max(6, span));
 }
 
-// Net worth with where it sits: cash / investments & Fleksibel / locked (EPF, property), and change since last month.
-function netWorthCard(repo, p, fmt, today) {
-  const prevMonth = addMonths(monthOf(today), -1);
-  const before = netWorthAt(repo, monthEnd(prevMonth));
-  const change = p.sheet.netWorth - before.netWorth;
-  const hasHistory = repo.all('transactions').some((t) => t.date <= monthEnd(prevMonth));
+function curveTile(base, fmt) {
+  const points = [{ label: 'Now', value: base.months[0].opening }, ...base.months.map((m) => ({ label: formatMonth(m.month, 'short'), value: m.closing }))];
+  const low = base.months.reduce((a, m) => (m.closing < a.closing ? m : a), base.months[0]);
+  return tile('t-curve', '#/forecast', 'Cash, next 12 months',
+    cashCurve({ points, fmt, label: `Projected cash over 12 months (base case). Lowest ${fmt(low.closing)} in ${formatMonth(low.month)}.` }),
+    h('div', { class: 'tile-stats' },
+      stat('In 12 months', fmt(base.months.at(-1).closing), base.months.at(-1).closing < 0 ? 'neg' : ''),
+      stat(`Lowest · ${formatMonth(low.month, 'short')}`, fmt(low.closing), low.closing < 0 ? 'neg' : '')));
+}
+
+function commitmentsTile(st, fmt) {
+  const COLORS = { loan: 'var(--series-1)', bill: 'var(--series-2)', budget: 'var(--series-3)', saving: 'var(--series-4)' };
+  return tile('t-commit', '#/commitments', 'Monthly commitments',
+    h('div', { class: 'tile-big amount', text: st.total ? fmt(st.total) : '—' }),
+    st.total > 0 && stackedBar({ segments: st.groups.map((g) => ({ label: g.label.split(' ')[0], value: g.total, color: COLORS[g.kind] })), format: fmt, ariaLabel: `Monthly commitments ${fmt(st.total)}: ${st.groups.map((g) => `${g.label} ${fmt(g.total)}`).join(', ')}` }),
+    st.payableCount > 0 && h('p', { class: 'tx-sub', text: `${st.paidCount}/${st.payableCount} paid this month${st.stillToPay ? ` · ${fmt(st.stillToPay)} to go` : ''}` }));
+}
+
+function netWorthTile(repo, p, fmt, today) {
+  // Trend over up to 6 months, starting from the first month that has data.
+  const firstDate = repo.all('transactions').reduce((m, t) => (!t.deleted && (!m || t.date < m) ? t.date : m), null);
+  const months = [5, 4, 3, 2, 1].map((n) => addMonths(monthOf(today), -n)).filter((m) => firstDate && monthEnd(m) >= firstDate);
+  const series = [...months.map((m) => ({ label: formatMonth(m, 'short'), value: netWorthAt(repo, monthEnd(m)).netWorth })), { label: 'Now', value: p.sheet.netWorth }];
+  const hasHistory = series.length >= 2;
+  const change = hasHistory ? p.sheet.netWorth - series.at(-2).value : 0;
   const total = p.tiers[1] + p.tiers[2] + p.tiers[3];
-  const seg = (v, cls) => { const s = h('span', { class: cls }); s.style.flexGrow = String(total ? v / total : 0); return s; };
+  const seg = (v, cls) => { const sp = h('span', { class: cls }); sp.style.flexGrow = String(total ? v / total : 0); return sp; };
   const pct = (v) => (total ? `${Math.round((v / total) * 100)}%` : '—');
-  return h('a', { class: 'card nw-card', href: '#/wealth' },
-    h('div', { class: 'row-between' },
-      h('div', {}, h('div', { class: 'tx-sub', text: 'Net worth' }), h('div', { class: 'amount tx-title', text: fmt(p.sheet.netWorth) })),
-      hasHistory && change !== 0 && h('span', { class: `small ${change > 0 ? 'tone-positive' : 'tone-negative'}`, text: `${change > 0 ? 'Up' : 'Down'} ${fmt(Math.abs(change))} since ${formatMonth(prevMonth, 'long').split(' ')[0]}` })),
-    total > 0 && h('div', { class: 'tier-bar', role: 'img', 'aria-label': `Assets: cash ${pct(p.tiers[1])}, sellable ${pct(p.tiers[2])}, locked ${pct(p.tiers[3])}` },
-      seg(p.tiers[1], 'tier-1'), seg(p.tiers[2], 'tier-2'), seg(p.tiers[3], 'tier-3')),
+  return tile('t-networth', '#/wealth', 'Net worth',
+    h('div', { class: 'tile-big-row' },
+      h('span', { class: 'tile-big amount', text: fmt(p.sheet.netWorth) }),
+      change !== 0 && hasHistory && h('span', { class: `delta ${change > 0 ? 'up' : 'down'}`, text: `${change > 0 ? '+' : '−'}${compact(Math.abs(change) / 100)} this month` })),
+    hasHistory && cashCurve({ points: series, fmt, zero: false, label: `Net worth over the last 6 months, now ${fmt(p.sheet.netWorth)}` }),
+    total > 0 && h('div', { class: 'tier-bar', role: 'img', 'aria-label': `What you own: cash ${pct(p.tiers[1])}, sellable ${pct(p.tiers[2])}, locked ${pct(p.tiers[3])}` }, seg(p.tiers[1], 'tier-1'), seg(p.tiers[2], 'tier-2'), seg(p.tiers[3], 'tier-3')),
     total > 0 && h('ul', { class: 'chart-legend' },
       h('li', {}, h('span', { class: 'key-swatch tier-1' }), `Cash ${pct(p.tiers[1])}`),
-      h('li', {}, h('span', { class: 'key-swatch tier-2' }), `Investments & Fleksibel ${pct(p.tiers[2])}`),
-      h('li', {}, h('span', { class: 'key-swatch tier-3' }), `EPF & property ${pct(p.tiers[3])}`)),
-    h('p', { class: 'tx-sub', text: `Owe ${fmt(p.sheet.liabilities)}${p.ratios.debtToAsset != null ? ` · ${Math.round(p.ratios.debtToAsset * 100)}% of what you own` : ''}` }));
+      h('li', {}, h('span', { class: 'key-swatch tier-2' }), `Sellable ${pct(p.tiers[2])}`),
+      h('li', {}, h('span', { class: 'key-swatch tier-3' }), `Locked ${pct(p.tiers[3])}`)),
+    h('p', { class: 'tx-sub', text: `Owe ${fmt(p.sheet.liabilities)}${p.ratios.debtToAsset != null ? ` · ${Math.round(p.ratios.debtToAsset * 100)}% of assets` : ''}` }));
 }
+
+function babyTile(p, fmt, today) {
+  const b = p.baby;
+  if (!b) return tile('t-baby', '#/goals/new?type=baby', 'Baby', h('p', { class: 'tx-sub', text: 'Set up the Baby Fund with a cost plan and due date.' }));
+  const months = b.goal.targetDate ? Math.max(0, Math.round(diffDays(today, b.goal.targetDate) / 30.4)) : null;
+  return tile('t-baby', `#/goals/${b.goal.id}`, `Baby${b.goal.targetDate ? ` · ${formatMonth(monthOf(b.goal.targetDate), 'short')}` : ''}`,
+    h('div', { class: 'tile-big-row' },
+      h('span', { class: 'tile-big', text: months != null ? `${months}` : '—' }), h('span', { class: 'tx-sub', text: months === 1 ? 'month to go' : 'months to go' })),
+    progress(b.pct, b.onTrack === false ? 'near' : 'ok'),
+    h('p', { class: 'tx-sub', text: `${fmt(b.covered)} of ${fmt(b.target)}${b.requiredMonthly ? ` · ${fmt(b.requiredMonthly)}/month` : ''}` }));
+}
+
+function monthTile(summary, p, fmt, month, owedToYou) {
+  const max = Math.max(summary.income, summary.expenses, 1);
+  const bar = (v, cls) => { const b = h('span', { class: `mbar ${cls}` }); b.style.width = `${(v / max) * 100}%`; return b; };
+  return tile('t-month', `#/transactions?month=${month}`, formatMonth(month),
+    h('div', { class: 'mbars' },
+      h('span', { class: 'mlabel', text: 'In' }), h('span', { class: 'mtrack' }, bar(summary.income, 'in')), h('span', { class: 'amount', text: fmt(summary.income) }),
+      h('span', { class: 'mlabel', text: 'Out' }), h('span', { class: 'mtrack' }, bar(summary.expenses, 'out')), h('span', { class: 'amount', text: fmt(summary.expenses) })),
+    h('div', { class: 'tile-stats' },
+      stat('Saved (12 mo)', p.trailing.savingsRate == null ? '—' : `${Math.round(p.trailing.savingsRate * 100)}%`),
+      stat('Avg income (12 mo)', p.trailing.avgMonthlyIncome ? fmt(p.trailing.avgMonthlyIncome) : '—'),
+      owedToYou > 0 && stat('Owed to you', fmt(owedToYou))));
+}
+
+// Bills to confirm in one tap (due now, or coming within 3 days).
+function dueTile(due, today) {
+  return tile('t-due', '#/recurring', 'Bills to confirm',
+    h('ul', { class: 'due-list' }, due.slice(0, 5).map(({ template: t, dueDate }) => h('li', {},
+      h('a', { href: `#/transactions/new?template=${t.id}&due=${dueDate}&return=home` },
+        h('span', { class: 'grow', text: t.name }),
+        h('span', { class: `chip-state ${dueDate < today ? 'bad' : ''}`, text: dueDate <= today ? `Due ${formatDate(dueDate, { day: 'numeric', month: 'short' })}` : `Upcoming ${formatDate(dueDate, { day: 'numeric', month: 'short' })}` }),
+        h('span', { class: 'btn btn-text', text: 'Confirm' }))))));
+}
+
+const stat = (label, value, cls = '') => h('div', { class: 'stat' }, h('span', { class: 'stat-label', text: label }), h('span', { class: `stat-value amount ${cls}`, text: value }));
 
 export function renderMore(main) {
   mount(main, h('ul', { class: 'list' },

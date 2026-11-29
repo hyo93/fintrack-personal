@@ -108,8 +108,8 @@ function noIncomeSection(ctx, lk, fmt) {
       h('dt', { text: `After ${r.months} months` }),
       h('dd', { class: `amount ${r.cash < 0 ? 'tone-negative' : ''}`, text: r.cash == null ? '—' : fmt(r.cash) }),
       h('dd', { class: 'tx-sub', text: r.endMonth ? `end of ${formatMonth(r.endMonth, 'short')}` : '' })))),
-    h('p', { class: 'small muted', text: `Starting from ${fmt(p.cash.total)} cash, paying every bill, loan and day-to-day cost. Monthly burn ${fmt(p.burn.total)} = loans ${fmt(p.burn.loans)} + bills ${fmt(p.burn.bills)} + essential day-to-day ${fmt(p.burn.essentialVariable)}.` }),
-    h('details', { class: 'more' }, h('summary', { text: `Sign-off reserve: ${rs.minMonths}–${rs.targetMonths} months (${fmt(rs.minimum)}–${fmt(rs.target)})` }),
+    h('p', { class: 'small muted', text: `Starting from ${fmt(p.cash.total)} cash and spending as you do now (about ${fmt(p.spendPerMonth)} a month, incl. planned costs). Unavoidable part: loans ${fmt(p.burn.loans)} + bills ${fmt(p.burn.bills)} + essential day-to-day ${fmt(p.burn.essentialVariable)} = ${fmt(p.burn.total)}.` }),
+    h('details', { class: 'more' }, h('summary', { text: `Sign-off reserve: ${rs.minMonths}–${rs.targetMonths} months of spending (${fmt(rs.minimum)}–${fmt(rs.target)})` }),
       h('div', { class: 'grid-2' }, field({ label: 'Minimum months before signing off', input: minIn }).el, field({ label: 'Comfortable months', input: tgtIn }).el),
       h('p', { class: 'field-hint', text: 'The emergency fund goal uses the comfortable number. Baby costs still to save are added on top.' })));
 }

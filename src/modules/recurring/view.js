@@ -97,7 +97,7 @@ function commitmentsCard(repo, lk) {
       h('p', { class: 'small muted', text: 'Add loans with their monthly instalment, recurring bills, a monthly budget or a goal plan, and the total you’re committed to each month appears here.' }));
   }
   return h('section', { class: 'card stack-sm commitments', id: 'commitments' },
-    h('div', { class: 'row-between' }, h('h2', { text: 'Monthly commitments' }), h('strong', { class: 'amount amount-lg', text: fmt(c.total) })),
+    h('div', { class: 'row-between' }, h('h2', { text: 'Monthly commitments' }), h('a', { class: 'amount amount-lg', href: '#/commitments', text: fmt(c.total) })),
     ...c.groups.map((g) => h('details', { class: 'more commit-group' },
       h('summary', {}, h('span', { class: 'grow', text: `${COMMITMENT_GROUPS[g.kind]} (${g.items.length})` }), h('span', { class: 'amount', text: fmt(g.total) })),
       h('ul', { class: 'commit-items' }, g.items.map((i) => {

@@ -98,6 +98,12 @@ On save: duplicate check (AR-9.2) → inline warning "Similar transaction on 27 
 
 Top of **Recurring**, plus a line on Home: the total committed each month, grouped as Loan instalments (from loan terms or loan-payment templates), Fixed bills (active expense templates, non-monthly shown as monthly equivalent), Budgets (this month's, excluding categories a bill already covers), Savings plans (goal monthly plans and recurring transfers to non-liquid accounts). Each item links to its source; nothing is counted twice.
 
+### 3.5b Commitments tab & visual Home (v1.2, owner request)
+
+- Primary navigation: Home · Transactions · Forecast · **Commitments** · More (Wealth moved to More).
+- Commitments: total, group split bar, paid-this-month progress; per group, inline edits (loan instalment, bill amount, budget, goal monthly plan), add links, stop bill, pay links for unpaid items.
+- Home is a tile dashboard; every visual also shows its key numbers in text.
+
 ### 3.6 Budget
 
 Table/cards per category: Budget · Actual · Remaining · bar. Over-budget turns amber at 90% and red at 100%+. "Copy last month" and "Set from 6-month average" actions. Unbudgeted spending is listed at the bottom.

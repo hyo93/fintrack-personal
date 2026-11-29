@@ -18,9 +18,11 @@ export function monthlyBurn({ commitments, essentialVariable }) {
 }
 
 // D2: 3 months of burn is the minimum to hold before signing off, 6 is comfortable. Baby costs still to save sit on top.
-export function signOffReserve({ burn, cash, minMonths = 3, targetMonths = 6, babyToSave = 0 }) {
-  const minimum = burn * minMonths + babyToSave;
-  const target = burn * targetMonths + babyToSave;
+// needMin/needTarget, when given, are what the no-income projection actually spends over those months
+// (same basis as the runway, incl. planned costs), so the reserve and the runway never contradict each other.
+export function signOffReserve({ burn, cash, minMonths = 3, targetMonths = 6, babyToSave = 0, needMin, needTarget }) {
+  const minimum = (needMin ?? burn * minMonths) + babyToSave;
+  const target = (needTarget ?? burn * targetMonths) + babyToSave;
   const status = cash < minimum ? 'short' : cash < target ? 'minimum' : 'comfortable';
   return { minimum, target, cash, status, shortBy: Math.max(0, minimum - cash), toTarget: Math.max(0, target - cash), aboveTarget: Math.max(0, cash - target), babyToSave, minMonths, targetMonths };
 }

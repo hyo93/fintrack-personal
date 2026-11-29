@@ -144,3 +144,42 @@ test('monthly commitments from real records on the encrypted repo', async () => 
   assert.equal(c.total, 485_000);
   assert.deepEqual(c.groups.map((g) => g.kind), ['loan', 'bill', 'budget', 'saving']);
 });
+
+test('commitments status: paid, due, budget spent; inline edits', async () => {
+  const fin = await import('../../src/modules/finance.js');
+  const { todayISO, monthOf } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000 });
+  await fin.saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000, paymentDay: 28 });
+  const bill = await saveTemplate(repo, { name: 'Parents', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-parents', amountMinor: 80_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: `${monthOf(todayISO())}-01` } });
+  await setBudget(repo, monthOf(todayISO()), 'cat-groceries', 200_000);
+  let st = fin.commitmentsStatus(repo);
+  assert.equal(st.payableCount, 2);
+  assert.equal(st.paidCount, 0);
+  assert.equal(st.stillToPay, 255_000);
+  await saveTransaction(repo, { type: 'loan_payment', date: todayISO(), accountId: bank.id, toAccountId: loan.id, amountMinor: 175_000, interestMinor: 14_000, clientRequestId: 'lp' });
+  await saveTransaction(repo, { type: 'expense', date: todayISO(), accountId: bank.id, lines: [{ categoryId: 'cat-groceries', amountMinor: 30_000 }], clientRequestId: 'g' });
+  st = fin.commitmentsStatus(repo);
+  assert.equal(st.items.find((i) => i.source.type === 'loan').state, 'paid');
+  assert.equal(st.items.find((i) => i.source.type === 'budget').paid, 30_000);
+  assert.equal(st.stillToPay, 80_000);
+  await fin.setLoanInstalment(repo, loan.id, 180_000);
+  await fin.setTemplateAmount(repo, bill.id, 90_000);
+  assert.equal(fin.commitmentsFor(repo).total, 180_000 + 90_000 + 200_000);
+});
+
+test('commitments status respects skipped dates and real bill amounts; edits keep forecast choice', async () => {
+  const fin = await import('../../src/modules/finance.js');
+  const { todayISO, monthOf } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const m = monthOf(todayISO());
+  const yearly = await saveTemplate(repo, { name: 'Insurance', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-insurance', amountMinor: 120_000 }] }, schedule: { freq: 'yearly', interval: 1, dayOfMonth: 1, startDate: `${m}-01` } });
+  const skipped = await saveTemplate(repo, { name: 'Gym', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-personal', amountMinor: 10_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: `${m}-01` } });
+  await fin.skipDue(repo, skipped.id, `${m}-01`);
+  const st = fin.commitmentsStatus(repo);
+  assert.equal(st.items.find((i) => i.label === 'Gym').state, 'none');
+  assert.equal(st.stillToPay, 120_000); // the full yearly bill, not 1/12
+  await repo.put('recurringTemplates', { ...repo.get('recurringTemplates', yearly.id), forecastInclude: false });
+  await fin.setTemplateAmount(repo, yearly.id, 130_000);
+  assert.equal(repo.get('recurringTemplates', yearly.id).forecastInclude, false);
+});

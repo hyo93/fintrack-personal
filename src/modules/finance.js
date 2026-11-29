@@ -5,7 +5,9 @@ import { accountBalances, availableCash } from '../core/balances.js';
 import { makeToBase } from '../core/fx.js';
 import { findPossibleDuplicates } from '../core/duplicates.js';
 import { ACCOUNT_TYPES } from '../core/accounts.js';
-import { todayISO, monthOf, addMonths } from '../core/dates.js';
+import { todayISO, monthOf, addMonths, dayInMonth } from '../core/dates.js';
+import { occurrences } from '../core/recurring.js';
+import { monthlySummary } from '../core/summary.js';
 import { formatAmount } from '../core/money.js';
 import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS } from '../core/contracts.js';
 import { projectCashflow, runway } from '../core/forecast.js';
@@ -202,7 +204,7 @@ export async function saveTemplate(repo, { id, name, entry, schedule, amountIsEs
   const prev = id ? repo.get('recurringTemplates', id) : null;
   return repo.put('recurringTemplates', {
     ...(prev || {}), id, name: name.trim(), transactionTemplate: entry, schedule, amountIsEstimate,
-    forecastInclude: true, active, skippedDates: prev?.skippedDates || []
+    forecastInclude: prev?.forecastInclude ?? true, active, skippedDates: prev?.skippedDates || []
   });
 }
 
@@ -754,15 +756,28 @@ export function positionFor(repo, today = todayISO()) {
   const goals = goalsState(repo, today, { sheet, essentialMonthly: burn.total });
   const baby = goals.rows.find((r) => r.goal.type === 'baby' && !r.goal.archived);
   const babyToSave = baby && (!baby.goal.targetDate || baby.goal.targetDate >= today) ? baby.remaining : 0;
-  const reserve = signOffReserve({ burn: burn.total, cash: cash.total, minMonths: settings.reserve?.minMonths ?? 3, targetMonths: settings.reserve?.targetMonths ?? 6, babyToSave });
   const input = forecastInputs(repo, today);
   const r = runwayFor(repo, today, input);
   const noIncome = r.noIncome;
+  const minMonths = settings.reserve?.minMonths ?? 3;
+  const targetMonths = settings.reserve?.targetMonths ?? 6;
+  // Cash the no-income projection uses over N months from today, counting the current month only for
+  // the days left (the runway does the same), so the reserve and the gauge always agree.
+  const frac = noIncome.firstMonthFraction ?? 1;
+  const ms = noIncome.months;
+  const spentBy = (n) => {
+    const i = Math.min(n, ms.length - 1);
+    const through = input.openingCash - ms[i - 1].closing; // this month's remainder + (n-1) full months
+    const nextBurn = ms[i].outflow - ms[i].inflow;
+    return Math.max(0, Math.round(through + (1 - frac) * Math.max(0, nextBurn)));
+  };
+  const reserve = signOffReserve({ burn: burn.total, cash: cash.total, minMonths, targetMonths, babyToSave, needMin: spentBy(minMonths), needTarget: spentBy(targetMonths) });
+  const spendPerMonth = Math.round(spentBy(targetMonths) / targetMonths);
   const months = periodMonths('last_12', today);
   const t12 = trailing12({ monthsData: cashflowByMonth(repo.all('transactions'), categories, months) });
   const ratios = debtRatios({ totalOwed: sheet.liabilities, totalAssets: sheet.assets, monthlyInstalments: burn.loans, avgMonthlyIncome: t12.avgMonthlyIncome });
   return {
-    today, commitments, burn, cash, reserve, runway: r, noIncomeTable: noIncomeTable(noIncome), work: workStatus(repo.all('contracts'), today),
+    today, commitments, burn, cash, reserve, spendPerMonth, runway: r, noIncomeTable: noIncomeTable(noIncome), work: workStatus(repo.all('contracts'), today),
     tiers: { 1: tier(1), 2: tier(2), 3: tier(3) }, sheet, goals, baby, trailing: t12, ratios, toBase
   };
 }
@@ -810,4 +825,81 @@ export function debtPaidThisYear(repo, today = todayISO()) {
     }
   }
   return { interest, principal };
+}
+
+// Commitments page: each commitment with this month's status (paid / due / spent so far).
+export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(repo, today)) {
+  const { accounts, toBase } = lookups(repo);
+  const month = monthOf(today);
+  const txs = repo.all('transactions').filter((t) => isLive(t) && monthOf(t.date) === month);
+  const { categories } = lookups(repo);
+  const occurrenceBase = (t) => {
+    const e = t.transactionTemplate;
+    const acc = accounts.get(e.accountId);
+    const native = e.amountMinor ?? (e.lines || []).reduce((s, l) => s + (l.amountMinor || 0), 0);
+    return toBase(native, acc?.currency || 'MYR', today)?.baseMinor ?? 0;
+  };
+  const summary = monthlySummary(repo.all('transactions'), categories, month);
+  const allocs = repo.all('goalAllocations').filter((a) => !a.deleted && monthOf(a.effectiveDate) === month);
+  const templates = new Map(repo.all('recurringTemplates').map((t) => [t.id, t]));
+  const items = [];
+  for (const g of c.groups) {
+    for (const i of g.items) {
+      const it = { ...i, kind: g.kind, state: null, paid: 0, dueDate: null };
+      if (i.source.type === 'loan') {
+        const terms = loanTermsFor(repo, i.source.id);
+        const pays = txs.filter((t) => t.type === 'loan_payment' && t.entry?.toAccountId === i.source.id);
+        it.paid = pays.reduce((s, t) => s + Math.abs(t.postings.find((p) => p.amountMinor < 0)?.baseAmountMinor || 0), 0);
+        it.dueDate = terms?.paymentDay ? dayInMonth(month, terms.paymentDay) : null;
+        it.state = it.paid > 0 ? 'paid' : it.dueDate && it.dueDate < today ? 'overdue' : 'due';
+      } else if (i.source.type === 'template') {
+        const t = templates.get(i.source.id);
+        // Skipped dates don't count; amounts are the real bill per occurrence (yearly bills in full when due).
+        const dates = t ? occurrences(t.schedule, `${month}-01`, dayInMonth(month, 31)).filter((d) => !(t.skippedDates || []).includes(d)) : [];
+        const done = dates.filter((d) => txs.some((x) => x.recurringTemplateId === t.id && x.recurringDueDate === d));
+        const each = t ? occurrenceBase(t) : 0;
+        it.dueDate = dates.find((d) => !done.includes(d)) || dates[0] || null;
+        it.state = !dates.length ? 'none' : done.length === dates.length ? 'paid' : it.dueDate < today ? 'overdue' : 'due';
+        it.paid = done.length * each;
+        it.toPay = (dates.length - done.length) * each;
+        it.template = t;
+      } else if (i.source.type === 'budget') {
+        it.paid = summary.byCategory.get(i.source.id) || 0; // spent so far
+        it.state = it.paid > i.amount ? 'over' : 'budget';
+      } else if (i.source.type === 'goal') {
+        it.paid = allocs.filter((a) => a.goalId === i.source.id).reduce((s, a) => s + a.amountMinor, 0);
+        it.state = it.paid >= i.amount ? 'paid' : 'due';
+      }
+      items.push(it);
+    }
+  }
+  const payable = items.filter((i) => ['loan', 'template'].includes(i.source.type) && i.state !== 'none');
+  return {
+    ...c, items,
+    paidCount: payable.filter((i) => i.state === 'paid').length,
+    payableCount: payable.length,
+    stillToPay: payable.filter((i) => i.state !== 'paid').reduce((s, i) => s + (i.toPay ?? i.amount), 0)
+  };
+}
+
+export async function setLoanInstalment(repo, accountId, instalmentMinor) {
+  if (!Number.isSafeInteger(instalmentMinor) || instalmentMinor < 0) throw new LedgerError('Enter the monthly instalment');
+  return saveLoanTerms(repo, accountId, { ...(loanTermsFor(repo, accountId) || {}), instalmentMinor });
+}
+
+// Change a recurring bill's amount (single-line bills; split bills are edited from Recurring).
+export async function setTemplateAmount(repo, templateId, amountMinor) {
+  const t = repo.get('recurringTemplates', templateId);
+  if (!t) throw new LedgerError('Bill not found');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter an amount');
+  const e = t.transactionTemplate;
+  if ((e.lines || []).length > 1) throw new LedgerError('This bill is split across categories. Edit it under Recurring.');
+  const entry = e.lines ? { ...e, lines: [{ ...e.lines[0], amountMinor }] } : { ...e, amountMinor };
+  return saveTemplate(repo, { ...t, entry });
+}
+
+export async function setGoalPlan(repo, goalId, plannedMonthlyMinor) {
+  const g = repo.get('goals', goalId);
+  if (!g) throw new LedgerError('Goal not found');
+  return saveGoal(repo, { ...g, plannedMonthlyMinor });
 }

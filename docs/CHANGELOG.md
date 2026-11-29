@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-11-29
+
+### Added
+- **Commitments** tab (bottom bar on phones; Wealth moved to More): every monthly commitment in one place: edit loan instalments, bill amounts, budgets and savings plans inline, add new ones, stop bills, and see what's paid this month and what's still to pay.
+- **Visual dashboard** on Home: runway gauge (3/6-month zones), sign-off reserve meter, work timeline (contracts, payments, baby due date), 12-month cash curve, commitments bar, net worth trend with liquidity split, baby countdown, this month's in/out bars.
+
+### Fixed (code review)
+- Reserve counts the current month only for the days left, like the runway; editing a bill keeps its forecast setting; inline edits only for MYR items (foreign ones open their own page); skipped bills and yearly bills handled in "still to pay"; one-tap "Bills to confirm" back on Home; missing-FX contracts and accounts flagged on Home; net worth trend from the first month with data; shared stacked-bar component with screen-reader text; loan "Pay" uses the loan's paying account.
+
+### Changed
+- Sign-off reserve uses the same no-income projection as the runway (actual spending incl. planned costs), so the two can't disagree.
+
+
 ## [1.1.0] — 2026-11-29 — Personalisation (PERSONALIZATION.md, D1–D6)
 
 ### Added

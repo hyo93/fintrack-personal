@@ -5,11 +5,12 @@ export const PRIMARY = [
   ['home', 'Home', 'home'],
   ['transactions', 'Transactions', 'list'],
   ['forecast', 'Forecast', 'forecast'],
-  ['wealth', 'Wealth', 'wealth'],
+  ['commitments', 'Commitments', 'repeat'],
   ['more', 'More', 'more']
 ];
 
 export const SECONDARY = [
+  ['wealth', 'Wealth', 'wealth'],
   ['accounts', 'Accounts', 'wallet'],
   ['investments', 'Investments', 'trending'],
   ['budget', 'Budget', 'chart'],
