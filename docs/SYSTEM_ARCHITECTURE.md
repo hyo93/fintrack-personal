@@ -1,6 +1,6 @@
 # FinTrack Personal — System Architecture
 
-**Status:** Draft for M1 approval · **Version:** 0.1
+**Status:** Approved (M1, 2026-11-29) · **Version:** 0.1
 Assumes PRD decisions D1, D2, D7, D9, D12 at their recommended defaults.
 
 ---
@@ -91,7 +91,7 @@ This keeps every financial rule testable under Node without a browser (NFR-09).
 ```text
 passphrase ──PBKDF2-SHA256 (600,000 iter, 16-byte salt)──► KEK (AES-KW, non-extractable)
                                                             │ unwraps
-recovery key (random 128-bit, shown once as 32-char code) ──► KEK2 ─┘
+recovery key (random 160-bit, 32-char base32) ──HKDF-SHA256──► KEK2 ─┘
                                                             ▼
                                                 DEK (AES-GCM-256, random)
                                                             │ encrypts
@@ -100,7 +100,8 @@ recovery key (random 128-bit, shown once as 32-char code) ──► KEK2 ─┘
 
 - **DEK** (data encryption key) is generated once and encrypts all records. It is stored only **wrapped**, twice: once by the passphrase KEK and once by the recovery-key KEK. So you can change the passphrase without re-encrypting the data, and the recovery key works if the passphrase is forgotten.
 - The unwrapped DEK lives only in memory as a non-extractable `CryptoKey`. Locking the app or auto-lock (default 10 min idle, configurable) drops it.
-- Each record is encrypted with AES-GCM: a fresh 12-byte IV per write, and AAD = `storeName|id|schemaVersion`, which stops encrypted payloads being swapped between records.
+- Each record is encrypted with AES-GCM: a fresh 12-byte IV per write, and AAD = `storeName|id`, which stops encrypted payloads being swapped between records. (The schema version is kept inside the payload, so a migration doesn't have to re-key every record.)
+- Wrapping needs an extractable DEK. It is extractable only for the moment it is wrapped (setup, passphrase change); for normal use it is unwrapped as non-extractable.
 - Argon2 is not available in Web Crypto. PBKDF2 at 600k iterations follows OWASP 2023 guidance. The iteration count is stored with the salt so it can be raised later.
 
 ### 5.2 What stays plaintext in IndexedDB
@@ -148,10 +149,14 @@ CSP (meta tag): `default-src 'self'; script-src 'self'; style-src 'self'; img-sr
 ## 6. Storage & migrations
 
 - One IndexedDB database `fintrack`, versioned by `schemaVersion` (integer, starting at 1). See [DATABASE_SCHEMA](DATABASE_SCHEMA.md).
-- Migrations are ordered functions `migrations/NNN-description.js` exporting `up(tx, ctx)`. Rules:
-  1. Before any upgrade, the app writes an automatic encrypted local snapshot to the `backups` store and offers to download it.
+- There are two kinds of version:
+  - **Structural version** (IndexedDB `version`): object stores and indexes. Upgraded in `onupgradeneeded` before unlock. **Additive only**: it never deletes a store or index.
+  - **Data version** (`meta.dataVersion`): the shape of the record contents. Records are encrypted, so data migrations run **after unlock**.
+- Data migrations are ordered `{ version, up(data, ctx) }` objects in `src/database/migrations/`. `up` receives the whole decrypted dataset in memory and returns the new one (pure). Rules:
+  1. Before migrating, the raw encrypted rows are copied to the `backups` store as an automatic local snapshot (no decryption needed).
   2. A migration may add, transform or move data. It **never deletes** a record without first copying it to `migrationArchive`.
-  3. After migration, record counts per logical entity are compared with the pre-migration counts. A mismatch aborts the upgrade, restores the snapshot and shows an error.
+  3. Record counts per store (+ archived) are compared before and after. A mismatch aborts **before anything is written**.
+  4. All re-encrypted records are written in **one** IndexedDB transaction. IndexedDB transactions can't wait on Web Crypto, so all encryption finishes before the transaction opens. Any failure aborts the whole transaction, leaving the old data intact.
 - Every write goes through `repo.js`, which sets `updatedAt` and `version`, appends to `auditLog`, and emits change events.
 
 ## 7. Offline / PWA

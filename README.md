@@ -13,4 +13,14 @@ Built with Specification-Driven Development. Specs live in [`docs/`](docs/):
 - [Test Plan](docs/TEST_PLAN.md)
 - [Changelog](docs/CHANGELOG.md)
 
-**Status:** Phase 01 — specifications in review (M1).
+**Status:** Phase 02 complete (v0.2.0); Phase 03 next.
+
+## Run locally
+
+```bash
+npm install     # dev dependency for tests only
+npm test        # unit + integration tests
+npm run serve   # then open http://127.0.0.1:8080
+```
+
+The app has no build step and no runtime dependencies.

@@ -61,4 +61,21 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 
 | Date | Build | Suite | Pass | Fail | Notes |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| 2026-11-29 | 0.2.0 | `npm test` (unit + integration, fake-indexeddb) | 35 | 0 | SEC-01–07, SEC-09 (static check), AC-2.7 migrations, backup reminders, SW shell coverage |
+| 2026-11-29 | 0.2.0 | Manual, Chrome on macOS, localhost | 9 | 0 | Setup → encrypted IndexedDB dump (no plaintext) → reload + unlock → wrong passphrase rejected → export backup → wipe → restore on new vault (wrong backup passphrase rejected, setting restored) → server stopped, app loads + unlocks offline → 500px layout, no horizontal scroll → no app console errors / CSP violations |
+
+### M2 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-2.1 | ✅ | repo.test "persist across reopen"; manual reload |
+| AC-2.2 | ✅ | Manual: server stopped, app loaded from SW cache; shell.test SW coverage |
+| AC-2.3 | ✅ | repo.test backup→wipe→restore; manual round-trip |
+| AC-2.4 | ✅ | SEC-02; manual |
+| AC-2.5 | ✅ | SEC-03 + header-tamper test |
+| AC-2.6 | ✅ | SEC-04; manual IndexedDB dump |
+| AC-2.7 | ✅ | 4 migration tests incl. forced failures and snapshot rollback |
+| AC-2.8 | ⚠️ Not yet verified | Code in place (idle timer + visibility check); needs a manual wait test |
+| AC-2.9 | ✅ | vault.test recovery + passphrase change |
+| AC-2.10 | ⚠️ Partial | Layout checked at 500px (Chrome's minimum window width) and 1440px; 360px and installability need a phone |
+| AC-2.11 | ✅ | No CSP violations; shell.test confirms no external URLs |

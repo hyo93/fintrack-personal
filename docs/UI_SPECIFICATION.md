@@ -1,6 +1,6 @@
 # FinTrack Personal — UI Specification
 
-**Status:** Draft for M1 approval · **Version:** 0.1
+**Status:** Approved (M1, 2026-11-29) · **Version:** 0.1
 
 ---
 
@@ -46,6 +46,7 @@
 - **First run:** welcome → create passphrase (strength meter, min 12 chars or 4 words) → show 32-char **recovery key** with "I have written this down" checkbox + re-type the last 4 chars → base currency (MYR) → seed default categories (opt-out) → create first accounts (wizard: name, type, opening balance).
 - **Unlock:** passphrase field, "Use recovery key" link. 5 wrong attempts → 30 s delay, increasing.
 - **Restore from backup** is available on the first-run screen.
+- *Phase 02 note:* the base-currency step and the first-accounts wizard move to Phase 03 (accounts don't exist yet). MYR is the seeded default.
 
 ### 3.2 Home / Dashboard (Phase 07; minimal in 03)
 

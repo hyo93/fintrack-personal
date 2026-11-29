@@ -1,6 +1,6 @@
 # FinTrack Personal — Database Schema
 
-**Status:** Draft for M1 approval · **Schema version:** 1
+**Status:** Approved (M1, 2026-11-29) · **Schema version:** 1
 Storage: IndexedDB database `fintrack`. See [SYSTEM_ARCHITECTURE §5–6](SYSTEM_ARCHITECTURE.md) for encryption and migrations.
 
 ---
@@ -16,6 +16,7 @@ Storage: IndexedDB database `fintrack`. See [SYSTEM_ARCHITECTURE §5–6](SYSTEM
 | Dates | `YYYY-MM-DD` (local, Asia/Kuala_Lumpur). Months `YYYY-MM`. Timestamps ISO 8601 with offset. |
 | Common fields | Every record: `id`, `createdAt`, `updatedAt`, `version` (int, +1 per write), `deleted` (bool, soft delete per D8). |
 | Encryption | Physical row = `{ id, updatedAt, deleted, [indexed plaintext fields], iv, data }` where `data` = AES-GCM ciphertext of the full logical record. Fields below are the **logical** (decrypted) record. |
+| Plaintext ids | Record ids are plaintext keys. User-created records use random UUIDs; seeded records use readable ids (`MYR`, `cat-groceries`) that only reveal public defaults. |
 | References | Foreign keys by `id`. Referential checks enforced in `repo.js` (IndexedDB has none). An account or category in use cannot be hard-deleted, only archived. |
 
 ## 2. Store list
