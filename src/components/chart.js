@@ -10,6 +10,17 @@ const svg = (tag, attrs = {}) => {
   return el;
 };
 
+// Draws when the box gets a size and on resize; stops observing once the chart leaves the page.
+function observeSize(box, draw) {
+  let attached = false;
+  const ro = new ResizeObserver(() => {
+    if (!box.isConnected) { if (attached) ro.disconnect(); return; }
+    attached = true;
+    draw();
+  });
+  ro.observe(box);
+}
+
 // 1,234,000 -> "1.2M", 950 -> "950"
 export function compact(n) {
   const a = Math.abs(n);
@@ -126,10 +137,7 @@ export function lineChart({ labels, tooltipLabels = labels, series, reference, f
     });
     box.replaceChildren(root);
   };
-  // Draw once attached (needs width), and on resize.
-  requestAnimationFrame(draw);
-  const ro = new ResizeObserver(() => draw());
-  ro.observe(box);
+  observeSize(box, draw);
   return wrap;
 }
 
@@ -209,8 +217,7 @@ export function columnChart({ labels, tooltipLabels = labels, series, format = S
     });
     box.replaceChildren(root);
   };
-  requestAnimationFrame(draw);
-  new ResizeObserver(() => draw()).observe(box);
+  observeSize(box, draw);
   return wrap;
 }
 

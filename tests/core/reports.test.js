@@ -63,6 +63,16 @@ test('TC-19 net worth bridge reconciles opening → closing to 0 sen', () => {
   assert.equal(sum, b.closing);
 });
 
+test('bridge ignores entries dated after the closing date', () => {
+  const future = tx({ type: 'income', date: '2026-10-30', accountId: 'bank', lines: [{ categoryId: 'cat-salary', amountMinor: 500_000 }] });
+  const all = [...txs, future];
+  const opening = nwAt('2026-08-31');
+  const closing = balanceSheet({ accounts: [...accounts.values()], transactions: all, valuations, balances: accountBalances(all, { asOf: '2026-10-20' }), holdingsValueByAccount: new Map(), toBase, asOf: '2026-10-20' }).netWorth;
+  const b = netWorthBridge({ transactions: all, categories, months: ['2026-09', '2026-10'], openingNetWorth: opening, closingNetWorth: closing, asOf: '2026-10-20' });
+  assert.equal(b.income, 2_000_000);
+  assert.equal(b.market, 400_000);
+});
+
 test('CSV escapes quotes, commas and formula injection', () => {
   const csv = toCsv([{ a: 'Tesco, KL', b: '=HYPERLINK("x")', c: -12.5 }], [{ label: 'A', value: (r) => r.a }, { label: 'B', value: (r) => r.b }, { label: 'C', value: (r) => r.c }]);
   assert.equal(csv, 'A,B,C\n"Tesco, KL","\'=HYPERLINK(""x"")",-12.5');

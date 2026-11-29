@@ -1,6 +1,6 @@
 // 12-month cashflow projection and emergency runway (ACCOUNTING_RULES §11). Pure.
 // Every amount is a line with a source, so each month cell can be explained (AR-11.5).
-import { addMonths, monthOf, addDays, daysInMonth } from './dates.js';
+import { addMonths, monthOf, addDays, daysInMonth, dayInMonth } from './dates.js';
 import { occurrences } from './recurring.js';
 import { isLive } from './ledger.js';
 
@@ -24,7 +24,7 @@ export function projectCashflow(input) {
   const a = input.assumptions || {};
   const first = monthOf(today);
   const last = addMonths(first, months - 1);
-  const horizonEnd = `${last}-${String(daysInMonth(...last.split('-').map(Number))).padStart(2, '0')}`;
+  const horizonEnd = dayInMonth(last, 31); // last day of the horizon month
   const lines = [];
   const add = (month, kind, label, amount, source, extra = {}) => {
     if (!amount || month < first || month > last) return;

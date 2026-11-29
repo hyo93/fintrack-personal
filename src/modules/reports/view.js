@@ -1,6 +1,7 @@
 // Reports (UI_SPECIFICATION §3.12). Every chart has its numbers in a table and a CSV export.
 import { h, mount, icon } from '../../components/dom.js';
 import { confirmDialog, toast } from '../../components/feedback.js';
+import { toInputString } from '../../core/money.js';
 import { todayISO, formatMonth, monthOf, addMonths } from '../../core/dates.js';
 import { ACCOUNT_GROUPS, groupOf, isLoan } from '../../core/accounts.js';
 import { PERIODS, periodMonths, cashflowByMonth, spendingByCategory, netWorthBridge, monthEnd, toCsv } from '../../core/reports.js';
@@ -17,7 +18,7 @@ export function renderReports(main, ctx) {
   const lk = lookups(repo);
   const q = ctx.params.query;
   const report = REPORTS.some(([k]) => k === ctx.params.path[0]) ? ctx.params.path[0] : 'cashflow';
-  const period = PERIODS[q.get('p')] ? q.get('p') : 'last_6';
+  const period = Object.hasOwn(PERIODS, q.get('p') || '') ? q.get('p') : 'last_6';
   const basis = q.get('basis') === 'accrual' ? 'accrual' : 'cash';
   const today = todayISO();
   const months = periodMonths(period, today);
@@ -32,7 +33,7 @@ export function renderReports(main, ctx) {
   const periodPick = select(Object.entries(PERIODS), period, { 'aria-label': 'Period' });
   periodPick.addEventListener('change', () => go(report, { p: periodPick.value }));
   const tabs = h('nav', { class: 'report-tabs', 'aria-label': 'Reports' },
-    REPORTS.map(([k, label]) => h('a', { href: `#/reports/${k}?p=${period}`, 'aria-current': k === report ? 'page' : null, text: label })));
+    REPORTS.map(([k, label]) => h('a', { href: `#/reports/${k}?p=${period}${basis === 'accrual' ? '&basis=accrual' : ''}`, 'aria-current': k === report ? 'page' : null, text: label })));
   const showsPeriod = ['cashflow', 'spending', 'networth'].includes(report);
 
   const body = {
@@ -66,7 +67,11 @@ function dataTable(columns, rows, filename) {
   return h('details', { class: 'more' }, h('summary', { text: 'Show data' }), table, exportBtn);
 }
 
-const plain = (minor) => (minor / 100).toFixed(2); // CSV numbers only; display uses money()
+const plain = (minor) => toInputString(minor); // CSV numbers only; display uses money()
+
+const missingFxNote = (names) => names.length > 0 && h('div', { class: 'alert alert-warning' }, icon('alert'),
+  h('p', { class: 'grow', text: `Not included (no exchange rate): ${names.join(', ')}.` }),
+  h('a', { class: 'btn btn-text', href: '#/fx', text: 'Add rate' }));
 
 function cashflowReport(repo, lk, months, basis, fmt, setBasis) {
   const rows = cashflowByMonth(repo.all('transactions'), lk.categories, months, { basis });
@@ -118,7 +123,7 @@ function networthReport(repo, lk, months, fmt) {
     const s = netWorthAt(repo, asOf);
     return { month: m, netWorth: s.netWorth, assets: s.assets, liabilities: s.liabilities };
   });
-  const b = netWorthBridge({ transactions: repo.all('transactions'), categories: lk.categories, months, openingNetWorth: history[0].netWorth, closingNetWorth: history.at(-1).netWorth });
+  const b = netWorthBridge({ transactions: repo.all('transactions'), categories: lk.categories, months, openingNetWorth: history[0].netWorth, closingNetWorth: history.at(-1).netWorth, asOf: todayISO() });
   const change = b.closing - b.opening;
   const signed = (v) => money(v, 'MYR', lk.currencies, { sign: 'always' });
   const shown = history.slice(1);
@@ -160,11 +165,13 @@ function allocationReport(repo, lk, today, fmt) {
   const colorOf = Object.fromEntries(ACCOUNT_GROUPS.map(([, label], i) => [label, SERIES[i]]));
   const segments = groups.map((g) => ({ ...g, color: colorOf[g.label] }));
   const total = groups.reduce((s, g) => s + g.value, 0);
-  const holdings = sheet.holdings.filter((r) => r.qty > 0n).map((r) => ({ label: r.instrument.symbol, value: lk.toBase(r.marketValue, r.currency, today)?.baseMinor || 0 }))
-    .sort((a, b) => b.value - a.value);
+  const priced = sheet.holdings.filter((r) => r.qty > 0n).map((r) => ({ label: r.instrument.symbol, value: lk.toBase(r.marketValue, r.currency, today)?.baseMinor ?? null }));
+  const unpriced = priced.filter((x) => x.value == null).map((x) => x.label);
+  const holdings = priced.filter((x) => x.value != null).sort((a, b) => b.value - a.value);
   const topHoldings = holdings.length > 5 ? [...holdings.slice(0, 4), { label: `Others (${holdings.length - 4})`, value: holdings.slice(4).reduce((s, x) => s + x.value, 0) }] : holdings;
   return h('div', { class: 'stack' },
     h('p', {}, h('span', { class: 'muted', text: 'Total assets ' }), h('strong', { class: 'amount', text: fmt(total) })),
+    missingFxNote(sheet.missing.filter((a) => a.class === 'asset').map((a) => a.name).concat(unpriced)),
     stackedBar({ segments, format: fmt, ariaLabel: `Assets by type: ${segments.map((s) => `${s.label} ${fmt(s.value)}`).join(', ')}.` }),
     topHoldings.length > 0 && h('section', { class: 'stack-sm' }, h('h2', { class: 'label', text: 'Largest investments' }),
       rankedBars({ rows: topHoldings, format: fmt, ariaLabel: 'Largest investment holdings by market value.' })),
@@ -177,17 +184,21 @@ function allocationReport(repo, lk, today, fmt) {
 
 function debtReport(repo, lk, today, fmt) {
   const owed = balances(repo, today);
+  const missing = [];
   const rows = repo.all('accounts').filter((a) => a.class === 'liability' && !a.archived).map((a) => {
     const native = -(owed.get(a.id) || 0);
-    const base = lk.toBase(native, a.currency, today)?.baseMinor ?? 0;
+    const base = lk.toBase(native, a.currency, today)?.baseMinor ?? null;
+    if (base == null && native > 0) missing.push(a.name); // never hide a debt just because a rate is missing
     const terms = isLoan(a) ? loanTermsFor(repo, a.id) : null;
     const p = terms && native > 0 ? payoffProjection({ outstanding: native, terms, fromMonth: monthOf(today) }) : null;
     return { account: a, owed: base, terms, payoff: p };
   }).filter((r) => r.owed > 0).sort((a, b) => b.owed - a.owed);
+  if (!rows.length && missing.length) return missingFxNote(missing);
   if (!rows.length) return emptyState({ ic: 'wealth', title: 'Nothing owed', body: 'Loans and card balances you add appear here with their payoff dates.' });
   const total = rows.reduce((s, r) => s + r.owed, 0);
   const monthly = rows.reduce((s, r) => s + (r.terms?.instalmentMinor || 0), 0);
   return h('div', { class: 'stack' },
+    missingFxNote(missing),
     h('dl', { class: 'summary-bar' },
       h('div', {}, h('dt', { text: 'Total owed' }), h('dd', { class: 'amount', text: fmt(total) })),
       h('div', {}, h('dt', { text: 'Monthly instalments' }), h('dd', { class: 'amount', text: fmt(monthly) })),

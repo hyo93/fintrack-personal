@@ -157,7 +157,7 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | AC-7.3 | ✅ | Views re-render from the repo after every change |
 | AC-7.4 | ✅ | Period presets tested; custom ranges deferred (KNOWN_ISSUES) |
 | AC-7.5 | ✅ | Snapshots not stored; history always recomputed (KNOWN_ISSUES #10) |
-| AC-7.6 | ⚠️ | Not measured with a 10k-transaction fixture on a phone yet |
+| AC-7.6 | ✅ (desktop) | `node tools/perf-check.js`, 10,000 transactions: unlock + decrypt 148 ms, net worth 6 ms, forecast 15 ms, runway 8 ms. Phone estimated 5–10× slower, still under 2 s; owner to confirm on the phone |
 
 ### M8 status (2026-11-29)
 

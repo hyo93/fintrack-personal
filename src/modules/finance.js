@@ -552,7 +552,9 @@ export function forecastInputs(repo, today = todayISO()) {
     .reduce((s, a) => s + Math.max(0, toBaseNow(-(owed.get(a.id) || 0), a.currency) || 0), 0);
   // Day-to-day = spending not already modelled by recurring templates or loan interest.
   // Contract write-offs and payment differences are bookkeeping, not cash spending.
-  const variableHist = monthlyAverage(repo, month, (t, c) => !t.recurringTemplateId && !t.contractId && c.id !== 'cat-loan-interest');
+  // Only bills from templates the forecast still projects are left out of the baseline; paused ones stay in.
+  const projected = new Set(repo.all('recurringTemplates').filter((t) => t.active && t.forecastInclude !== false).map((t) => t.id));
+  const variableHist = monthlyAverage(repo, month, (t, c) => !projected.has(t.recurringTemplateId) && !t.contractId && c.id !== 'cat-loan-interest');
   const templatedCats = new Set(repo.all('recurringTemplates').filter((t) => t.active).flatMap((t) => (t.transactionTemplate.lines || []).map((l) => l.categoryId)));
   const variableBudget = budgetTotal(repo, month, (c) => c.kind === 'expense' && !templatedCats.has(c.id) && c.id !== 'cat-loan-interest');
   const essentialHist = monthlyAverage(repo, month, (t, c) => c.essential && !t.contractId);
@@ -585,12 +587,11 @@ export async function saveForecastAssumptions(repo, patch) {
 
 // Phase 06: goals ---------------------------------------------------------------
 
-export function goalsState(repo, today = todayISO()) {
+export function goalsState(repo, today = todayISO(), { sheet = netWorthAt(repo, today), essentialMonthly: em } = {}) {
   const { accounts, toBase } = lookups(repo);
-  const sheet = netWorthAt(repo, today);
   const accountValues = new Map(sheet.items.map((i) => [i.account.id, i.native]));
   const toBaseNow = (m, c) => toBase(m, c, today)?.baseMinor ?? null;
-  const essentialMonthly = essentialMonthlyFor(repo, today);
+  const essentialMonthly = em ?? essentialMonthlyFor(repo, today);
   const overview = goalsOverview({
     goals: repo.all('goals'), allocations: repo.all('goalAllocations'), accounts, accountValues, toBase: toBaseNow, today, essentialMonthly
   });
@@ -633,7 +634,8 @@ export async function allocateToGoal(repo, { goalId, accountId, amountMinor, eff
     if (amountMinor > srcFree) throw new LedgerError(`${src.name} has only ${fmt(Math.max(0, srcFree), src.currency)} that isn’t already set aside for a goal`);
   }
   const value = (st.accountValues.get(accountId) || 0) + (transferFromAccountId ? amountMinor : 0);
-  const used = st.byAccount.get(accountId) || 0;
+  // Count future-dated earmarks too: they'll claim this money later.
+  const used = allocationTotals(repo.all('goalAllocations')).byAccount.get(accountId) || 0;
   if (used + amountMinor > value) {
     throw new LedgerError(`${account.name} has ${fmt(value - used, account.currency)} not yet set aside. Allocate less, or tick “move money in first”.`);
   }
@@ -648,11 +650,12 @@ export async function allocateToGoal(repo, { goalId, accountId, amountMinor, eff
 
 
 export async function releaseFromGoal(repo, { goalId, accountId, amountMinor, effectiveDate = todayISO(), note = '' }) {
+  const account = repo.get('accounts', accountId);
+  if (!account || !repo.get('goals', goalId)) throw new LedgerError('That goal or account no longer exists');
   const { byGoalAccount } = allocationTotals(repo.all('goalAllocations'), { asOf: effectiveDate });
   const current = byGoalAccount.get(`${goalId}|${accountId}`) || 0;
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter an amount');
   if (amountMinor > current) throw new LedgerError('That’s more than is set aside in this account');
-  const account = repo.get('accounts', accountId);
   return repo.put('goalAllocations', { goalId, accountId, amountMinor: -amountMinor, currency: account.currency, effectiveDate, note: note.trim() || 'Released' });
 }
 

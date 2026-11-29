@@ -108,3 +108,11 @@ test('editing a goal keeps its archived flag', async () => {
   await saveGoal(repo, { ...repo.get('goals', baby.id), targetMinor: 3_000_000 });
   assert.equal(repo.get('goals', baby.id).archived, true);
 });
+
+test('future-dated earmarks count against free balance; release checks existence', async () => {
+  const { repo, bank, baby } = await setup();
+  const next = await import('../../src/core/dates.js').then((d) => d.addDays(todayISO(), 30));
+  await allocateToGoal(repo, { goalId: baby.id, accountId: bank.id, amountMinor: 800_000, effectiveDate: next });
+  await assert.rejects(allocateToGoal(repo, { goalId: baby.id, accountId: bank.id, amountMinor: 1_000_000 }), /not yet set aside/);
+  await assert.rejects(releaseFromGoal(repo, { goalId: 'nope', accountId: bank.id, amountMinor: 1 }), LedgerError);
+});

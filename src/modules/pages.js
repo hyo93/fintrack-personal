@@ -5,11 +5,10 @@ import { backupStatus } from '../core/backup-status.js';
 import { exportFlow } from './backup/dialogs.js';
 import { SECONDARY } from './shell.js';
 import { lookups, cashPosition, runwayFor, netWorthAt, goalsState } from './finance.js';
-import { progress } from './ui.js';
 import { monthEnd } from '../core/reports.js';
 import { addMonths } from '../core/dates.js';
 import { runwayText } from './forecast/view.js';
-import { money, txRow } from './ui.js';
+import { money, txRow, progress } from './ui.js';
 import { monthlySummary } from '../core/summary.js';
 import { dueItems } from '../core/recurring.js';
 import { todayISO, monthOf, formatMonth, formatDate } from '../core/dates.js';
@@ -62,6 +61,7 @@ export async function renderHome(main, ctx) {
   const recent = txs.filter((t) => !t.deleted).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 6);
   const rate = summary.savingsRate;
   const r = runwayFor(repo, today);
+  const sheetNow = netWorthAt(repo, today); // shared by the net worth line and goals
   const dueOf = new Map(r.input.contracts.map((x) => [x.contract.id, x]));
   const owedToYou = r.input.contracts.filter((x) => x.contract.status === 'earned').reduce((s, x) => s + x.dueBase, 0);
   const upcomingPay = repo.all('contracts').filter((c) => ['confirmed', 'earned'].includes(c.status))
@@ -74,8 +74,8 @@ export async function renderHome(main, ctx) {
       h('p', { class: 'amount-xl', text: runwayText(r) }),
       h('p', { class: 'small muted', text: `Available cash ${fmt(cash.total)}${r.input.essentialMonthly ? ` · essentials ${fmt(r.input.essentialMonthly)}/month` : ''}` }),
       cash.missingFx.length > 0 && h('p', { class: 'small tone-warning', text: `Excludes ${cash.missingFx.length} account${cash.missingFx.length > 1 ? 's' : ''} without an exchange rate` })),
-    netWorthLine(repo, lk, today),
-    goalsStrip(repo, lk),
+    netWorthLine(repo, lk, today, sheetNow),
+    goalsStrip(repo, lk, today, sheetNow, r.input.essentialMonthly),
     owedToYou > 0 && h('p', { class: 'small' }, h('span', { class: 'muted', text: 'Owed to you (earned, unpaid): ' }), h('strong', { class: 'amount', text: fmt(owedToYou) })),
     upcomingPay.length > 0 && h('section', { class: 'stack-sm' },
       h('div', { class: 'group-head' }, h('h2', { text: 'Contract payments coming' }), h('a', { class: 'btn btn-text', href: '#/contracts', text: 'Contracts' })),
@@ -108,13 +108,12 @@ export async function renderHome(main, ctx) {
 }
 
 // "Net worth is up RM 1,343 since October" (idea from the reference app), linking to the report.
-function netWorthLine(repo, lk, today) {
-  const now = netWorthAt(repo, today);
+function netWorthLine(repo, lk, today, now) {
   const prevMonth = addMonths(monthOf(today), -1);
   const before = netWorthAt(repo, monthEnd(prevMonth));
   const change = now.netWorth - before.netWorth;
   const hasHistory = repo.all('transactions').some((t) => t.date <= monthEnd(prevMonth));
-  return h('a', { class: 'list-item card nw-line', href: '#/wealth' },
+  return h('a', { class: 'list-item card nw-line', href: '#/reports/networth?p=last_6' },
     h('div', { class: 'grow' },
       h('div', { class: 'tx-sub', text: 'Net worth' }),
       h('div', { class: 'amount tx-title', text: money(now.netWorth, 'MYR', lk.currencies) })),
@@ -122,8 +121,8 @@ function netWorthLine(repo, lk, today) {
     icon('chevron'));
 }
 
-function goalsStrip(repo, lk) {
-  const st = goalsState(repo);
+function goalsStrip(repo, lk, today, sheet, essentialMonthly) {
+  const st = goalsState(repo, today, { sheet, essentialMonthly });
   const shown = st.rows.filter((r) => ['emergency', 'baby'].includes(r.goal.type)).slice(0, 2);
   if (!shown.length) return null;
   return h('section', { class: 'stack-sm' },

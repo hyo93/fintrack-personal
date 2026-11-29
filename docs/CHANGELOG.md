@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-11-29 — v1.0 release candidate
+
+### Fixed (Phase 07 code review)
+- Debt and allocation reports warn about (instead of hiding) amounts with no exchange rate.
+- Net worth bridge ignores entries dated after today, so the market line isn't distorted.
+- Charts stop observing resize once removed; one initial draw.
+- Forecast baseline keeps bills from paused templates; goal allocation counts future-dated earmarks; release checks the goal/account exist; report tabs keep the income basis; period parameter validated; Home reuses one balance sheet; net worth line opens the net worth report.
+
+### Added
+- `tools/perf-check.js`: 10,000-transaction performance check.
+
+
 ## [0.7.0] — 2026-11-29 — Phase 07: dashboard & reports
 
 ### Added

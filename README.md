@@ -13,7 +13,7 @@ Built with Specification-Driven Development. Specs live in [`docs/`](docs/):
 - [Test Plan](docs/TEST_PLAN.md)
 - [Changelog](docs/CHANGELOG.md)
 
-**Status:** Phases 01–07 complete (v0.7.0); Phase 08 release checks in progress.
+**Status:** v0.8.0: release candidate. v1.0.0 after the owner’s phone check and recovery drill.
 
 ## Run locally
 

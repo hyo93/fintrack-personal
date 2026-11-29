@@ -20,7 +20,7 @@ import { renderForecast } from './modules/forecast/view.js';
 import { renderGoals } from './modules/goals/view.js';
 import { renderReports } from './modules/reports/view.js';
 
-export const APP_VERSION = '0.7.0';
+export const APP_VERSION = '0.8.0';
 
 const ROUTES = {
   home: renderHome,

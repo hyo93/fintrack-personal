@@ -1,6 +1,6 @@
 // Precaches the app shell so FinTrack works offline (SYSTEM_ARCHITECTURE §7).
 // Bump VERSION on every release; tests/sw.test.js checks SHELL lists every file.
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const CACHE = `fintrack-${VERSION}`;
 
 const SHELL = [

@@ -63,12 +63,14 @@ export function spendingByCategory(transactions, categories, months, { top = 8, 
 // AR-10.3. Explained parts come from the ledger (cash basis, so earned-unpaid income, which is outside
 // headline net worth, isn't counted); price, valuation and FX moves are the remainder, so the bridge
 // always reconciles to the sen.
-export function netWorthBridge({ transactions, categories, months, openingNetWorth, closingNetWorth }) {
+export function netWorthBridge({ transactions, categories, months, openingNetWorth, closingNetWorth, asOf }) {
   let income = 0;
   let expenses = 0;
   const other = new Map();
+  // Closing net worth is as of `asOf`; later-dated entries in the current month belong to the future.
+  const upTo = asOf ? transactions.filter((t) => t.date <= asOf) : transactions;
   for (const m of months) {
-    const s = monthlySummary(transactions, categories, m);
+    const s = monthlySummary(upTo, categories, m);
     income += s.income;
     expenses += s.expenses;
     for (const [id, v] of s.other) other.set(id, (other.get(id) || 0) + v);
