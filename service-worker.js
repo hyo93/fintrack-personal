@@ -1,6 +1,6 @@
 // Precaches the app shell so FinTrack works offline (SYSTEM_ARCHITECTURE §7).
 // Bump VERSION on every release; tests/sw.test.js checks SHELL lists every file.
-const VERSION = '0.4.0';
+const VERSION = '0.7.0';
 const CACHE = `fintrack-${VERSION}`;
 
 const SHELL = [
@@ -13,6 +13,7 @@ const SHELL = [
   'icons/icon-maskable-512.png',
   'icons/icon.svg',
   'src/app.js',
+  'src/components/chart.js',
   'src/components/dom.js',
   'src/components/feedback.js',
   'src/core/accounts.js',
@@ -20,17 +21,21 @@ const SHELL = [
   'src/core/balances.js',
   'src/core/budget.js',
   'src/core/canonical.js',
+  'src/core/contracts.js',
   'src/core/dates.js',
   'src/core/decimal.js',
   'src/core/duplicates.js',
+  'src/core/forecast.js',
   'src/core/format.js',
   'src/core/fx.js',
+  'src/core/goals.js',
   'src/core/holdings.js',
   'src/core/ledger.js',
   'src/core/loans.js',
   'src/core/money.js',
   'src/core/networth.js',
   'src/core/recurring.js',
+  'src/core/reports.js',
   'src/core/summary.js',
   'src/database/db.js',
   'src/database/migrations/001-initial-seed.js',
@@ -44,10 +49,14 @@ const SHELL = [
   'src/modules/backup/dialogs.js',
   'src/modules/backup/service.js',
   'src/modules/budget/view.js',
+  'src/modules/contracts/view.js',
   'src/modules/finance.js',
+  'src/modules/forecast/view.js',
+  'src/modules/goals/view.js',
   'src/modules/lock/view.js',
   'src/modules/pages.js',
   'src/modules/recurring/view.js',
+  'src/modules/reports/view.js',
   'src/modules/settings/reference.js',
   'src/modules/settings/view.js',
   'src/modules/shell.js',

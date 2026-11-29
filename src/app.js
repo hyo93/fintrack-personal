@@ -7,7 +7,7 @@ import { h, mount } from './components/dom.js';
 import { toast } from './components/feedback.js';
 import { renderSetup, renderUnlock } from './modules/lock/view.js';
 import { renderShell, PRIMARY, SECONDARY } from './modules/shell.js';
-import { renderHome, renderMore, placeholder } from './modules/pages.js';
+import { renderHome, renderMore } from './modules/pages.js';
 import { renderSettings } from './modules/settings/view.js';
 import { renderTransactions } from './modules/transactions/view.js';
 import { renderAccounts } from './modules/accounts/view.js';
@@ -15,13 +15,17 @@ import { renderBudget } from './modules/budget/view.js';
 import { renderRecurring } from './modules/recurring/view.js';
 import { renderCategories, renderFx } from './modules/settings/reference.js';
 import { renderWealth, renderInvestments } from './modules/wealth/view.js';
+import { renderContracts } from './modules/contracts/view.js';
+import { renderForecast } from './modules/forecast/view.js';
+import { renderGoals } from './modules/goals/view.js';
+import { renderReports } from './modules/reports/view.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.7.0';
 
 const ROUTES = {
   home: renderHome,
   transactions: renderTransactions,
-  forecast: placeholder('Forecast', 'forecast', 5, '12-month cashflow projection and emergency runway.'),
+  forecast: renderForecast,
   wealth: renderWealth,
   investments: renderInvestments,
   more: renderMore,
@@ -30,9 +34,9 @@ const ROUTES = {
   recurring: renderRecurring,
   categories: renderCategories,
   fx: renderFx,
-  contracts: placeholder('Contracts', 'briefcase', 5, 'Offshore contracts from expected to received.'),
-  goals: placeholder('Goals', 'target', 6, 'Emergency fund, baby fund and other goals.'),
-  reports: placeholder('Reports', 'file', 7, 'Cashflow, net worth and spending reports.'),
+  contracts: renderContracts,
+  goals: renderGoals,
+  reports: renderReports,
   settings: renderSettings
 };
 const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label])), categories: 'Categories', fx: 'FX rates' };
@@ -70,6 +74,10 @@ const ctx = {
 };
 
 async function boot() {
+  // Never run inside a frame: a page that embeds FinTrack could overlay or read it.
+  if (window.top !== window.self) {
+    return mount(root, h('main', { class: 'lock' }, h('p', {}, 'FinTrack can only be opened directly. ', h('a', { href: location.href, target: '_top', text: 'Open FinTrack' }))));
+  }
   registerServiceWorker();
   try {
     state.db = await openDb();

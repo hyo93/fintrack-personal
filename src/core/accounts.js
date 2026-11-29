@@ -14,8 +14,13 @@ export const ACCOUNT_TYPES = {
   housing_loan: { label: 'Housing loan', class: 'liability', liquid: false, group: 'loan', mode: 'ledger', loan: true },
   car_loan: { label: 'Car loan', class: 'liability', liquid: false, group: 'loan', mode: 'ledger', loan: true },
   personal_loan: { label: 'Personal / education loan', class: 'liability', liquid: false, group: 'loan', mode: 'ledger', loan: true },
-  other_liability: { label: 'Other debt (instalment plan…)', class: 'liability', liquid: false, group: 'loan', mode: 'ledger', loan: true }
+  other_liability: { label: 'Other debt (instalment plan…)', class: 'liability', liquid: false, group: 'loan', mode: 'ledger', loan: true },
+  // System account (one per currency) holding earned-but-unpaid contract income (AR-6.2). Never picked by hand.
+  receivable: { label: 'Owed to you', class: 'asset', liquid: false, group: 'receivable', mode: 'ledger', system: true }
 };
+
+export const USER_ACCOUNT_TYPES = Object.fromEntries(Object.entries(ACCOUNT_TYPES).filter(([, d]) => !d.system));
+export const isSystemAccount = (account) => Boolean(ACCOUNT_TYPES[account?.type]?.system);
 
 export const ACCOUNT_GROUPS = [
   ['cash', 'Cash & bank'],

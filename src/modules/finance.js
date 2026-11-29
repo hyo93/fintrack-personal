@@ -5,11 +5,16 @@ import { accountBalances, availableCash } from '../core/balances.js';
 import { makeToBase } from '../core/fx.js';
 import { findPossibleDuplicates } from '../core/duplicates.js';
 import { ACCOUNT_TYPES } from '../core/accounts.js';
-import { todayISO } from '../core/dates.js';
+import { todayISO, monthOf, addMonths } from '../core/dates.js';
+import { formatAmount } from '../core/money.js';
+import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS } from '../core/contracts.js';
+import { projectCashflow, runway } from '../core/forecast.js';
+import { isLoan } from '../core/accounts.js';
+import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES } from '../core/goals.js';
 import { computeHoldings, valueHoldings, heldQuantity, lowestPosition } from '../core/holdings.js';
 import { balanceSheet } from '../core/networth.js';
-import { parseDecimal, formatDecimal, lineValue } from '../core/decimal.js';
-import { estimateInterest, instalmentNumber } from '../core/loans.js';
+import { parseDecimal, formatDecimal, lineValue, share } from '../core/decimal.js';
+import { estimateInterest, instalmentNumber, payoffProjection } from '../core/loans.js';
 
 export { LedgerError };
 
@@ -121,7 +126,7 @@ export function prepareTransaction(repo, entry) {
   }
   const postings = buildPostings(entry, { accounts, toBase, uuid: () => globalThis.crypto.randomUUID() });
   validatePostings(postings, accounts);
-  const { id, clientRequestId, recurringTemplateId, recurringDueDate, description = '', notes = '', ...rest } = entry;
+  const { id, clientRequestId, recurringTemplateId, recurringDueDate, contractId, description = '', notes = '', ...rest } = entry;
   return {
     ...(prev || {}),
     id: prev?.id,
@@ -134,7 +139,8 @@ export function prepareTransaction(repo, entry) {
     entry: { ...rest, type: entry.type, date: entry.date }, // what the form needs to re-open it
     clientRequestId: prev?.clientRequestId || clientRequestId,
     recurringTemplateId: prev?.recurringTemplateId || recurringTemplateId || null,
-    recurringDueDate: prev?.recurringDueDate || recurringDueDate || null
+    recurringDueDate: prev?.recurringDueDate || recurringDueDate || null,
+    contractId: prev?.contractId || contractId || null
   };
 }
 
@@ -164,6 +170,7 @@ export async function saveTransaction(repo, entry) {
 // Removing a buy (by delete or void) must not leave a later sell uncovered.
 function guardTradeRemoval(repo, id) {
   const tx = repo.get('transactions', id);
+  if (tx?.contractId) throw new LedgerError('This entry belongs to a contract. Change it from the contract (undo earned, or cancel).');
   if (tx?.type !== 'trade') return;
   const rest = repo.all('transactions').filter((t) => t.id !== id);
   if (lowestPosition(rest, tx.entry.accountId, tx.entry.instrumentId) < 0n) {
@@ -373,4 +380,319 @@ export function suggestLoanInterest(repo, loanId, date) {
     .filter((t) => isLive(t) && t.type === 'loan_payment' && t.entry?.toAccountId === loanId && t.date < date)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   return estimateInterest({ outstanding, terms, date, lastPaymentDate: last?.date, instalmentNo: instalmentNumber(terms, date) });
+}
+
+// Phase 05: offshore contracts and forecast -------------------------------------
+
+export async function receivableAccount(repo, currency) {
+  const existing = repo.all('accounts').find((a) => a.type === 'receivable' && a.currency === currency);
+  if (existing) return existing;
+  return repo.put('accounts', {
+    name: `Owed to you (${currency})`, type: 'receivable', class: 'asset', currency, liquid: false,
+    valuationMode: 'ledger', institution: '', notes: 'System account for earned, unpaid contract income',
+    openingDate: todayISO(), archived: false, sortOrder: 9999
+  });
+}
+
+export function contractState(repo, contract) {
+  const recv = repo.all('accounts').find((a) => a.type === 'receivable' && a.currency === contract.currency);
+  const ledger = contractLedger(contract, repo.all('transactions'), recv?.id);
+  return { ledger, due: amountStillDue(contract, ledger), receivableId: recv?.id };
+}
+
+// form: { id?, title, client, status, probabilityPct, startDate, endDate, expectedPayDate, grossMinor, deductionsMinor, netMinor, currency, depositAccountId, notes }
+export async function saveContract(repo, form) {
+  if (!form.title?.trim()) throw new LedgerError('Give the contract a name, e.g. “FPSO hitch Jan”');
+  const prev = form.id ? repo.get('contracts', form.id) : null;
+  const gross = form.grossMinor || 0;
+  const deductions = form.deductionsMinor || 0;
+  const net = gross ? gross - deductions : form.netMinor;
+  if (!Number.isSafeInteger(net) || net <= 0) throw new LedgerError('Enter the amount you expect to receive');
+  if (deductions < 0 || deductions > gross) throw new LedgerError('Deductions must be between zero and the gross amount');
+  if (!isValidDate(form.expectedPayDate)) throw new LedgerError('Choose the expected payment date');
+  for (const d of [form.startDate, form.endDate]) if (d && !isValidDate(d)) throw new LedgerError('Check the work dates');
+  if (form.startDate && form.endDate && form.endDate < form.startDate) throw new LedgerError('Work end date is before the start date');
+  const prob = form.probabilityPct == null || form.probabilityPct === '' ? 100 : Number(form.probabilityPct);
+  if (!(prob >= 0 && prob <= 100)) throw new LedgerError('Probability must be between 0 and 100');
+  if (prev && prev.currency !== form.currency && contractState(repo, prev).ledger.transactions.length) {
+    throw new LedgerError('Currency can’t change after the contract has been earned or paid');
+  }
+  if (prev && !['expected', 'confirmed'].includes(prev.status) && prev.netMinor !== net && contractState(repo, prev).ledger.earned) {
+    throw new LedgerError('The amount is locked once earned. Record the payment; any difference is booked automatically.');
+  }
+  const status = prev?.status || (form.status === 'confirmed' ? 'confirmed' : 'expected');
+  return repo.put('contracts', {
+    ...(prev || {}), id: form.id,
+    title: form.title.trim(), client: (form.client || '').trim(), status,
+    probabilityPct: prob, startDate: form.startDate || null, endDate: form.endDate || null,
+    expectedPayDate: form.expectedPayDate, grossMinor: gross, deductionsMinor: deductions, netMinor: net,
+    currency: form.currency || 'MYR', depositAccountId: form.depositAccountId || null, notes: (form.notes || '').trim(),
+    history: prev?.history || [{ status, at: new Date().toISOString(), note: 'Created' }]
+  });
+}
+
+const withHistory = (c, status, note) => ({ ...c, status, history: [...(c.history || []), { status, at: new Date().toISOString(), note: note || '' }] });
+
+async function earn(repo, c, date) {
+  const recv = await receivableAccount(repo, c.currency);
+  await saveTransaction(repo, {
+    type: 'contract_earned', date, accountId: recv.id, amountMinor: c.netMinor, contractId: c.id,
+    description: `${c.title}${c.client ? ` · ${c.client}` : ''}`, clientRequestId: globalThis.crypto.randomUUID()
+  });
+}
+
+// Status changes (AR-6.1). `date` is when it happened.
+export async function moveContract(repo, id, to, { date = todayISO(), reason = '' } = {}) {
+  const c = repo.get('contracts', id);
+  if (!c || !canMove(c.status, to)) throw new LedgerError(`Can’t change from ${CONTRACT_STATUS[c?.status] || '?'} to ${CONTRACT_STATUS[to]}`);
+  if (!isValidDate(date)) throw new LedgerError('Choose a valid date');
+  const { ledger, receivableId } = contractState(repo, c);
+  if (to === 'received') throw new LedgerError('Use “Record payment” to mark it received');
+  if (to === 'earned') await earn(repo, c, date);
+  if (c.status === 'earned' && (to === 'confirmed' || to === 'expected')) {
+    if (ledger.cleared) throw new LedgerError('Payments have already been recorded against this contract');
+    for (const t of ledger.transactions.filter((x) => x.type === 'contract_earned')) await repo.remove('transactions', t.id, { reason: 'Undo earned' });
+  }
+  if (to === 'cancelled' && ledger.outstanding > 0) {
+    await saveTransaction(repo, {
+      type: 'contract_writeoff', date, accountId: receivableId, amountMinor: ledger.outstanding, toBaseMinor: ledger.outstandingBase,
+      contractId: c.id, description: `Written off: ${c.title}`, clientRequestId: globalThis.crypto.randomUUID()
+    });
+  }
+  return repo.put('contracts', withHistory(repo.get('contracts', id), to, reason));
+}
+
+// AR-6.3–6.5. amountMinor is what landed in the bank (bank currency). coveredMinor is how much of the
+// contract (contract currency) it pays off; settle=true clears whatever is left.
+export async function recordContractPayment(repo, id, { date, accountId, amountMinor, coveredMinor, settle = true, differenceCategoryId, clientRequestId }) {
+  let c = repo.get('contracts', id);
+  if (!c || c.status === 'cancelled' || c.status === 'received') throw new LedgerError('This contract can’t take payments');
+  if (!isValidDate(date)) throw new LedgerError('Choose the date the money arrived');
+  const bank = repo.get('accounts', accountId);
+  if (!bank || bank.class !== 'asset' || bank.type === 'receivable') throw new LedgerError('Choose the account the money went into');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter the amount received');
+  // Validate everything before writing, so a rejected payment can't leave the contract half-earned.
+  const owedBefore = c.status === 'earned' ? contractState(repo, c).ledger.outstanding : c.netMinor;
+  const wanted = settle ? owedBefore : (coveredMinor ?? (bank.currency === c.currency ? amountMinor : null));
+  if (!wanted || wanted <= 0) throw new LedgerError(`Enter how much of the ${c.currency} amount this payment covers`);
+  if (wanted > owedBefore) throw new LedgerError('That covers more than is still owed. Tick “settles the contract” instead.');
+  if (bank.currency !== c.currency && !lookups(repo).toBase(1, bank.currency, date) ) throw new LedgerError(`No ${bank.currency} exchange rate for that date`);
+  if (c.status !== 'earned') {
+    await earn(repo, c, date); // AR-6.4: paid without being marked earned first
+    c = await repo.put('contracts', withHistory(c, 'earned', 'Earned on payment'));
+  }
+  const { ledger, receivableId } = contractState(repo, c);
+  const covered = settle ? ledger.outstanding : wanted;
+  const toBaseMinor = covered === ledger.outstanding ? ledger.outstandingBase : share(ledger.outstandingBase, BigInt(covered), BigInt(ledger.outstanding));
+  const rid = clientRequestId || globalThis.crypto.randomUUID();
+  await saveTransaction(repo, {
+    type: 'contract_receipt', date, accountId, toAccountId: receivableId, amountMinor, toAmountMinor: covered, toBaseMinor,
+    differenceCategoryId, contractId: c.id, description: `Payment: ${c.title}`, clientRequestId: rid
+  });
+  if (covered === ledger.outstanding) return repo.put('contracts', withHistory(repo.get('contracts', id), 'received', 'Paid in full'));
+  return repo.put('contracts', { ...repo.get('contracts', id), history: [...(c.history || []), { status: 'earned', at: new Date().toISOString(), note: 'Partial payment' }] });
+}
+
+export async function deleteContract(repo, id) {
+  const c = repo.get('contracts', id);
+  if (contractState(repo, c).ledger.transactions.length) throw new LedgerError('This contract has been earned or paid. Cancel it instead.');
+  return repo.remove('contracts', id);
+}
+
+// Average monthly amount over the last `n` complete months that have any data (fallback when < 1 month).
+function monthlyAverage(repo, month, pick, n = 6) {
+  const { categories } = lookups(repo);
+  const txs = repo.all('transactions');
+  let total = 0;
+  let monthsWithData = 0;
+  for (let i = 1; i <= n; i++) {
+    const m = addMonths(month, -i);
+    let sum = 0;
+    let any = false;
+    for (const t of txs) {
+      if (!isLive(t) || monthOf(t.date) !== m) continue;
+      for (const p of t.postings) {
+        const c = p.categoryId && categories.get(p.categoryId);
+        if (c && c.kind === 'expense' && c.operating && pick(t, c)) { sum += p.baseAmountMinor; any = true; }
+      }
+    }
+    if (any) { total += sum; monthsWithData++; }
+  }
+  return monthsWithData ? Math.round(total / monthsWithData) : null;
+}
+
+const budgetTotal = (repo, month, pick) => {
+  const { categories } = lookups(repo);
+  return repo.all('budgets').filter((b) => b.month === month && pick(categories.get(b.categoryId) || {})).reduce((s, b) => s + b.amountMinor, 0);
+};
+
+export function essentialMonthlyFor(repo, today = todayISO()) {
+  const month = monthOf(today);
+  return monthlyAverage(repo, month, (t, c) => c.essential && !t.contractId) ?? budgetTotal(repo, month, (c) => c.essential);
+}
+
+export function forecastInputs(repo, today = todayISO()) {
+  const { accounts, toBase } = lookups(repo);
+  const settings = repo.get('settings', 'settings');
+  const month = monthOf(today);
+  const toBaseNow = (minor, cur) => toBase(minor, cur, today)?.baseMinor ?? null;
+  const contracts = repo.all('contracts').map((c) => {
+    const { due } = contractState(repo, c);
+    const dueBase = toBaseNow(due, c.currency);
+    return { contract: c, dueBase: dueBase || 0, foreign: c.currency !== 'MYR', missingFx: due > 0 && dueBase == null };
+  });
+  const owed = balances(repo, today);
+  const loans = repo.all('accounts').filter((a) => isLoan(a) && !a.archived).map((a) => {
+    const terms = loanTermsFor(repo, a.id);
+    const outstanding = -(owed.get(a.id) || 0);
+    const p = terms && outstanding > 0 ? payoffProjection({ outstanding, terms, fromMonth: month }) : null;
+    return { account: a, terms, outstanding, months: outstanding <= 0 ? 0 : p?.months ?? null };
+  });
+  const cardOwedBase = repo.all('accounts').filter((a) => a.type === 'credit_card' && !a.archived)
+    .reduce((s, a) => s + Math.max(0, toBaseNow(-(owed.get(a.id) || 0), a.currency) || 0), 0);
+  // Day-to-day = spending not already modelled by recurring templates or loan interest.
+  // Contract write-offs and payment differences are bookkeeping, not cash spending.
+  const variableHist = monthlyAverage(repo, month, (t, c) => !t.recurringTemplateId && !t.contractId && c.id !== 'cat-loan-interest');
+  const templatedCats = new Set(repo.all('recurringTemplates').filter((t) => t.active).flatMap((t) => (t.transactionTemplate.lines || []).map((l) => l.categoryId)));
+  const variableBudget = budgetTotal(repo, month, (c) => c.kind === 'expense' && !templatedCats.has(c.id) && c.id !== 'cat-loan-interest');
+  const essentialHist = monthlyAverage(repo, month, (t, c) => c.essential && !t.contractId);
+  const essentialBudget = budgetTotal(repo, month, (c) => c.essential);
+  return {
+    today, accounts, toBase: toBaseNow, contracts, loans, cardOwedBase,
+    templates: repo.all('recurringTemplates'), transactions: repo.all('transactions'),
+    openingCash: cashPosition(repo, today).total,
+    variableMonthly: variableHist ?? variableBudget,
+    variableSource: variableHist != null ? 'history' : variableBudget ? 'budget' : 'none',
+    essentialMonthly: essentialHist ?? essentialBudget,
+    essentialSource: essentialHist != null ? 'history' : essentialBudget ? 'budget' : 'none',
+    assumptions: settings.forecast
+  };
+}
+
+export function forecast(repo, scenario = 'base', { today = todayISO(), months = 12 } = {}) {
+  return projectCashflow({ ...forecastInputs(repo, today), scenario, months });
+}
+
+export function runwayFor(repo, today = todayISO(), input = forecastInputs(repo, today)) {
+  const noIncome = projectCashflow({ ...input, scenario: 'base', months: 60, includeContracts: false });
+  return { ...runway({ availableCash: input.openingCash, essentialMonthly: input.essentialMonthly, noIncome }), input };
+}
+
+export async function saveForecastAssumptions(repo, patch) {
+  const s = repo.get('settings', 'settings');
+  return repo.put('settings', { ...s, forecast: { ...s.forecast, ...patch } });
+}
+
+// Phase 06: goals ---------------------------------------------------------------
+
+export function goalsState(repo, today = todayISO()) {
+  const { accounts, toBase } = lookups(repo);
+  const sheet = netWorthAt(repo, today);
+  const accountValues = new Map(sheet.items.map((i) => [i.account.id, i.native]));
+  const toBaseNow = (m, c) => toBase(m, c, today)?.baseMinor ?? null;
+  const essentialMonthly = essentialMonthlyFor(repo, today);
+  const overview = goalsOverview({
+    goals: repo.all('goals'), allocations: repo.all('goalAllocations'), accounts, accountValues, toBase: toBaseNow, today, essentialMonthly
+  });
+  return { ...overview, accountValues, free: freeToAllocate({ accounts, accountValues, byAccount: overview.byAccount, toBase: toBaseNow }), essentialMonthly };
+}
+
+export async function saveGoal(repo, form) {
+  if (!form.name?.trim()) throw new LedgerError('Name the goal');
+  if (!GOAL_TYPES[form.type]) throw new LedgerError('Choose a goal type');
+  const autoEmergency = form.type === 'emergency' && form.targetMonthsOfExpenses && !form.targetMinor;
+  if (!autoEmergency && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount');
+  if (form.targetDate && !isValidDate(form.targetDate)) throw new LedgerError('Choose a valid target date');
+  if (form.plannedMonthlyMinor != null && form.plannedMonthlyMinor < 0) throw new LedgerError('Monthly plan can’t be negative');
+  const prev = form.id ? repo.get('goals', form.id) : null;
+  return repo.put('goals', {
+    ...(prev || {}), id: form.id, name: form.name.trim(), type: form.type,
+    targetMinor: autoEmergency ? 0 : form.targetMinor, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
+    targetDate: form.targetDate || null, plannedMonthlyMinor: form.plannedMonthlyMinor || 0,
+    priority: form.priority ?? prev?.priority ?? repo.all('goals').length + 1, archived: prev?.archived ?? false
+  });
+}
+
+// AR-8.3: an allocation can't exceed what's actually in the account (after other goals' earmarks).
+// With transferFromAccountId, the money is moved first (AR-8.6), as one action.
+export async function allocateToGoal(repo, { goalId, accountId, amountMinor, effectiveDate = todayISO(), note = '', transferFromAccountId }) {
+  const goal = repo.get('goals', goalId);
+  const account = repo.get('accounts', accountId);
+  if (!goal || goal.deleted) throw new LedgerError('Goal not found');
+  if (!account || account.class !== 'asset' || account.type === 'receivable') throw new LedgerError('Choose an account that holds the money');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter an amount');
+  if (!isValidDate(effectiveDate)) throw new LedgerError('Choose a valid date');
+  // Check everything first, so a rejected allocation can't leave a stray transfer behind.
+  const st = goalsState(repo, effectiveDate > todayISO() ? effectiveDate : todayISO());
+  const fmt = (m, c) => { const cur = lookups(repo).currencies.get(c) || { symbol: c, exponent: 2 }; return formatAmount(m, { symbol: cur.symbol, exponent: cur.exponent }); };
+  if (transferFromAccountId) {
+    const src = repo.get('accounts', transferFromAccountId);
+    if (!src || src.id === accountId) throw new LedgerError('Choose a different account to move money from');
+    if (src.currency !== account.currency) throw new LedgerError('Move money between accounts in the same currency');
+    const srcFree = (st.accountValues.get(src.id) || 0) - (st.byAccount.get(src.id) || 0);
+    if (amountMinor > srcFree) throw new LedgerError(`${src.name} has only ${fmt(Math.max(0, srcFree), src.currency)} that isn’t already set aside for a goal`);
+  }
+  const value = (st.accountValues.get(accountId) || 0) + (transferFromAccountId ? amountMinor : 0);
+  const used = st.byAccount.get(accountId) || 0;
+  if (used + amountMinor > value) {
+    throw new LedgerError(`${account.name} has ${fmt(value - used, account.currency)} not yet set aside. Allocate less, or tick “move money in first”.`);
+  }
+  if (transferFromAccountId) {
+    await saveTransaction(repo, {
+      type: 'transfer', date: effectiveDate, accountId: transferFromAccountId, toAccountId: accountId, amountMinor,
+      description: `Saving for ${goal.name}`, clientRequestId: globalThis.crypto.randomUUID()
+    });
+  }
+  return repo.put('goalAllocations', { goalId, accountId, amountMinor, currency: account.currency, effectiveDate, note: note.trim() });
+}
+
+
+export async function releaseFromGoal(repo, { goalId, accountId, amountMinor, effectiveDate = todayISO(), note = '' }) {
+  const { byGoalAccount } = allocationTotals(repo.all('goalAllocations'), { asOf: effectiveDate });
+  const current = byGoalAccount.get(`${goalId}|${accountId}`) || 0;
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter an amount');
+  if (amountMinor > current) throw new LedgerError('That’s more than is set aside in this account');
+  const account = repo.get('accounts', accountId);
+  return repo.put('goalAllocations', { goalId, accountId, amountMinor: -amountMinor, currency: account.currency, effectiveDate, note: note.trim() || 'Released' });
+}
+
+// AR-8.4: fix an over-allocated account on request, pro-rata or lowest priority first.
+export async function resolveOverAllocation(repo, accountId, mode = 'prorata') {
+  const st = goalsState(repo);
+  const over = st.overAllocated.find((o) => o.account?.id === accountId);
+  if (!over) return [];
+  const { byGoalAccount } = allocationTotals(repo.all('goalAllocations'), { asOf: todayISO() });
+  const holders = [...byGoalAccount].filter(([k, v]) => k.endsWith(`|${accountId}`) && v > 0)
+    .map(([k, v]) => ({ goal: repo.get('goals', k.split('|')[0]), amount: v })).filter((x) => x.goal);
+  let short = over.short;
+  const releases = [];
+  if (mode === 'priority') {
+    holders.sort((a, b) => (b.goal?.priority ?? 0) - (a.goal?.priority ?? 0));
+    for (const hd of holders) { if (short <= 0) break; const r = Math.min(short, hd.amount); releases.push([hd, r]); short -= r; }
+  } else {
+    const total = holders.reduce((s, x) => s + x.amount, 0);
+    let left = short;
+    for (const hd of holders) {
+      const r = Math.min(hd.amount, left, Math.round((short * hd.amount) / total));
+      releases.push([hd, r]);
+      left -= r;
+    }
+    // Rounding leftovers go to whoever still has room, never beyond what a goal holds.
+    for (const pair of releases) {
+      if (left <= 0) break;
+      const extra = Math.min(left, pair[0].amount - pair[1]);
+      pair[1] += extra;
+      left -= extra;
+    }
+  }
+  const out = [];
+  for (const [hd, r] of releases) if (r > 0) out.push(await releaseFromGoal(repo, { goalId: hd.goal.id, accountId, amountMinor: r, note: 'Balance fell below allocations' }));
+  return out;
+}
+
+export async function deleteGoal(repo, id) {
+  // Drop its earmarks too, so free-to-allocate goes back up.
+  const allocs = repo.all('goalAllocations').filter((a) => a.goalId === id);
+  if (allocs.length) await repo.putMany('goalAllocations', allocs.map((a) => ({ ...a, deleted: true })), { reason: 'Goal deleted' });
+  return repo.remove('goals', id);
 }

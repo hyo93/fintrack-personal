@@ -462,8 +462,8 @@ function renderReadOnly(main, ctx, tx, lk) {
       h('h2', { text: d.title }),
       h('p', { class: 'muted small', text: `${d.subtitle} · ${formatDate(tx.date)}` }),
       h('p', { class: 'amount amount-lg', text: money(d.amount, d.currency, lk.currencies) }),
-      h('p', { class: 'small muted', text: tx.type === 'opening' ? 'To change an opening balance, delete it and reconcile the account instead.' : tx.type === 'trade' ? 'To correct a trade, delete it and record it again under Investments.' : 'Created by reconciling the account.' })),
-    h('div', { class: 'btn-row' },
+      h('p', { class: 'small muted', text: tx.contractId ? 'Part of a contract. Change it from the contract page.' : tx.type === 'opening' ? 'To change an opening balance, delete it and reconcile the account instead.' : tx.type === 'trade' ? 'To correct a trade, delete it and record it again under Investments.' : 'Created by reconciling the account.' })),
+    tx.contractId ? h('div', {}, h('a', { class: 'btn btn-secondary', href: `#/contracts/${tx.contractId}`, text: 'Open contract' })) : h('div', { class: 'btn-row' },
       h('button', { class: 'btn btn-secondary btn-danger-text', type: 'button', onClick: async () => {
         try { await deleteTransaction(ctx.repo, tx.id); } catch (e) { return toast(e.message, { type: 'error', timeout: 8000 }); }
         toast('Deleted', { timeout: 8000, action: { label: 'Undo', fn: async () => { await undeleteTransaction(ctx.repo, tx.id); ctx.rerender(); } } });

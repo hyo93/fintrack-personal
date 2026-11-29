@@ -70,6 +70,14 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | 2026-11-29 | 0.4.0 | `npm test` | 102 | 0 | Phase 04: TC-02, TC-03, TC-07, TC-11, loan interest (monthly, daily, Rule of 78), payoff, holdings valuation & stale prices, oversell guard, FX holdings, net worth |
 | 2026-11-29 | 0.4.0 | Manual, Chrome | 6 | 0 | Bank/brokerage/EPF/property/home loan/car loan via form with loan terms → buy 1,000 1155.KL (total RM 9,525 incl. fees) → Pay debt on home loan pre-fills RM 1,260 interest, RM 93 principal → Wealth net worth RM 198,740 hand-checked → loan page payoff month |
 
+| 2026-11-29 | 0.5.0 | `npm test` | 121 | 0 | Phase 05: TC-06, TC-08, TC-09 (book-rate clearing), TC-10, TC-20, TC-22, cash vs accrual, partial + FX receipts, scenario rules, runway from today, every forecast cell = sum of its lines |
+| 2026-11-29 | 0.5.0 | Manual, Chrome | 7 | 0 | Loans + budgets + 3 contracts → forecast outflow RM 7,103/mo hand-checked → runway fix (Nov counted as full month) → earn → partial RM 10,000 → settle RM 7,800 (RM 200 fee booked) → cash RM 77,800 → home runway card → scenario chart |
+
+| 2026-11-29 | 0.6.0 | `npm test` | 133 | 0 | Phase 06: TC-12, TC-13, allocations/releases, pace, required monthly, emergency auto target, over-allocation fix |
+| 2026-11-29 | 0.6.0 | Manual, Chrome | 5 | 0 | Emergency fund auto target RM 24,000 (6 × RM 4,000) → allocate RM 30,000 → baby fund over-allocation refused → allocate in ASB → net worth unchanged at RM 60,000 |
+| 2026-11-29 | 0.7.0 | `npm test` | 150 | 0 | Phase 07 + review/security fixes: TC-19 net worth bridge, cashflow, spending fold, CSV escaping, least-privilege workflow, frame guard |
+| 2026-11-29 | 0.7.0 | Manual, Chrome | 4 | 0 | 3 months of data via forms → net worth bridge −165,000 + 40,000 − 12,009 + 4,000 = −133,009 hand-checked → cashflow columns → spending ranked bars |
+
 ### M2 status: ✅ accepted 2026-11-29
 
 | AC | Result | Evidence |
@@ -115,3 +123,58 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | AC-4.7 | ✅ | stale/no-price flagged, valued at cost |
 | AC-4.8 | ⚠️ | Daily-reducing formula verified by hand; needs comparison with a real bank statement by the owner |
 | AC-4.9 | ✅ | TC-07; services test |
+
+### M5 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-5.1 | ✅ | contracts.test expected/confirmed change nothing |
+| AC-5.2 | ✅ | TC-06; contracts.test receivables |
+| AC-5.3 | ✅ | TC-08; contracts.test received |
+| AC-5.4 | ✅ | TC-10; forecast scenario tests |
+| AC-5.5 | ✅ | contracts.test: every month cell equals the sum of its lines; UI expands each month |
+| AC-5.6 | ✅ | forecast.test templates/loans/cards; TC-18 month-end clamping |
+| AC-5.7 | ✅ | TC-22 and runway-from-today test |
+| AC-5.8 | ✅ | contracts.test partial + FX, receivable 0 in both currency and MYR |
+| AC-5.9 | ✅ | overdue earned moved forward and flagged |
+
+### M6 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-6.1 | ✅ | goals.test net worth/assets unchanged; manual |
+| AC-6.2 | ✅ | allocation capped at account balance; over-allocation warning + fix |
+| AC-6.3 | ✅ | goals core tests (progress, required monthly, completion) |
+| AC-6.4 | ✅ | TC-12 free-to-allocate |
+| AC-6.5 | ✅ | editing recalculates; allocation history kept as events |
+
+### M7 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-7.1 | ✅ | Dashboard and reports call the same functions (netWorthAt, monthlySummary, cashPosition) |
+| AC-7.2 | ✅ | TC-19; manual bridge |
+| AC-7.3 | ✅ | Views re-render from the repo after every change |
+| AC-7.4 | ✅ | Period presets tested; custom ranges deferred (KNOWN_ISSUES) |
+| AC-7.5 | ✅ | Snapshots not stored; history always recomputed (KNOWN_ISSUES #10) |
+| AC-7.6 | ⚠️ | Not measured with a 10k-transaction fixture on a phone yet |
+
+### M8 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-8.1 | ✅ | All TC-01…TC-22 automated and passing in CI |
+| AC-8.2 | ✅ | Six code reviews (Phases 03–07) found 50+ issues, all fixed with regression tests |
+| AC-8.3 | ✅ | History scanned before going public; `.gitignore` blocks backups; least-privilege workflow |
+| AC-8.4 | ⏳ | Owner recovery drill on a second device (BACKUP_AND_RECOVERY.md) |
+| AC-8.5 | ✅ | USER_GUIDE, BACKUP_AND_RECOVERY, KNOWN_ISSUES |
+| AC-8.6 | ⏳ | Tag v1.0.0 after the owner's phone check |
+
+### Security review (2026-11-29, focused, guidance mode)
+
+| ID | Finding | Status |
+|---|---|---|
+| S1 | Test job (runs npm code) had `pages: write` + `id-token: write`; a compromised dev dependency could have published a malicious app | Fixed: per-job permissions, test job read-only |
+| S2 | Shared `hyo93.github.io` origin and no frame protection (meta CSP can't set frame-ancestors) | Hardened: app refuses to run framed; guide warns against other Pages sites on this account |
+| S3 | CSV formula-escape gap for strings like `-1+1` (self-impact only) | Tightened |
+| — | Key handling, AES-GCM IV/AAD, backup format, CSP, XSS sinks | No issues found |

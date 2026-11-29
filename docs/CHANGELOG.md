@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-11-29 — Phase 07: dashboard & reports
+
+### Added
+- Reports: cashflow (cash or earned basis), spending by category (top 8 + Other), net worth history with a "what changed it" bridge that reconciles to the sen, asset allocation (validated 6-colour palette), debt payoff. Period presets, data tables and CSV export.
+- Home: net worth with change since last month, emergency/baby fund progress.
+- Charts: grouped columns, ranked bars, stacked allocation bar.
+- Docs: USER_GUIDE, BACKUP_AND_RECOVERY, KNOWN_ISSUES.
+
+### Security
+- GitHub Actions: least-privilege per-job permissions (only deploy can publish).
+- App refuses to run inside a frame.
+
+## [0.6.0] — 2026-11-29 — Phase 06: goals
+
+### Added
+- Goals (emergency, baby, renovation, investment, general) as earmarks on account balances; auto-sized emergency fund; set aside / release / move-money-in-first; over-allocation warning and fix; free-to-set-aside; pace and required monthly.
+
+### Fixed (code review)
+- Phase 05: FX vs fee split on same-currency foreign receipts; rejected payments no longer earn the contract; write-offs at book rate; contract entries only change via the contract; write-offs excluded from day-to-day baseline; missing-FX contracts flagged.
+- Phase 06: allocation validated before any transfer; pro-rata fix bounded; undo earned returns to the earlier status; trailing-3-month pace; conservative delay applies to overdue; runway month text.
+
+
+## [0.5.0] — 2026-11-29 — Phase 05: offshore income & cashflow forecast
+
+### Added
+- Contracts: Expected → Confirmed → Earned → Received / Cancelled with history; gross/deductions/net; probability; overdue flags; partial payments; automatic booking of fees/short payments and FX differences (cleared at the book rate); write-off on cancel; undo steps.
+- Receivable system account per currency; net worth shows "including owed to you" separately.
+- Monthly summaries on cash basis by default (contract income when received); accrual basis available.
+- 12-month forecast in three scenarios (base excludes expected contracts; conservative delays pay and uplifts spending; optimistic weights expected by likelihood), each month expandable to its source lines; editable assumptions.
+- Runway: "If no new contract comes" from today with all obligations, plus essentials-only figure; shown on Home.
+- First chart component (inline SVG, validated palette, crosshair tooltip, keyboard access).
+- iOS Home Screen status-bar handling; loan progress "Instalment n of N".
+
+
 ## [0.4.0] — 2026-11-29 — Phase 04: assets, investments & liabilities
 
 ### Added

@@ -3,6 +3,7 @@ import { h, icon } from '../components/dom.js';
 import { formatAmount } from '../core/money.js';
 import { addMonths, formatMonth } from '../core/dates.js';
 import { TX_TYPES, SYSTEM_CATEGORY } from '../core/ledger.js';
+import { isSystemAccount } from '../core/accounts.js';
 
 export function money(minor, code, currencies, opts = {}) {
   const c = currencies.get(code) || { exponent: 2, symbol: code };
@@ -24,7 +25,7 @@ export function select(options, value, attrs = {}) {
 }
 
 export function accountSelect(accounts, value, { filter = () => true, placeholder = 'Choose account', ...attrs } = {}) {
-  const list = [...accounts.values()].filter((a) => (!a.archived || a.id === value) && filter(a))
+  const list = [...accounts.values()].filter((a) => (!a.archived || a.id === value) && !isSystemAccount(a) && filter(a))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   return select([['', placeholder], ...list.map((a) => [a.id, `${a.name}${a.currency !== 'MYR' ? ` (${a.currency})` : ''}`])], value, attrs);
 }

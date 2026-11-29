@@ -61,3 +61,17 @@ test('gitignore keeps backups out of the repo (AC-8.3)', () => {
   const gi = readFileSync(join(ROOT, '.gitignore'), 'utf8');
   assert.match(gi, /\*\.fintrack\.json/);
 });
+
+test('only the deploy job can publish (S1: least-privilege workflow)', () => {
+  const wf = readFileSync(join(ROOT, '.github/workflows/pages.yml'), 'utf8');
+  assert.match(wf, /^permissions: \{\}/m);
+  const testJob = wf.split(/\n  build:/)[0].split(/\n  test:/)[1];
+  assert.doesNotMatch(testJob, /pages: write|id-token: write/);
+  const deploy = wf.split(/\n  deploy:/)[1];
+  assert.match(deploy, /pages: write/);
+  assert.match(deploy, /id-token: write/);
+});
+
+test('app refuses to run inside a frame (S2)', () => {
+  assert.match(readFileSync(join(ROOT, 'src/app.js'), 'utf8'), /window\.top !== window\.self/);
+});

@@ -1,0 +1,113 @@
+// Savings goals as earmarks on real account balances (ACCOUNTING_RULES §8). Pure.
+// A goal never holds money of its own and is never added to assets (AR-8.2).
+import { addMonths, monthOf, diffDays } from './dates.js';
+
+export const GOAL_TYPES = {
+  emergency: 'Emergency fund',
+  baby: 'Baby fund',
+  renovation: 'House renovation',
+  investment: 'Investment fund',
+  general: 'General savings'
+};
+
+// Current allocation per goal per account: Σ of allocation events (+ allocate, − release).
+export function allocationTotals(allocations, { asOf } = {}) {
+  const byGoalAccount = new Map();
+  const byAccount = new Map();
+  for (const a of allocations) {
+    if (a.deleted || (asOf && a.effectiveDate > asOf)) continue;
+    const k = `${a.goalId}|${a.accountId}`;
+    byGoalAccount.set(k, (byGoalAccount.get(k) || 0) + a.amountMinor);
+    byAccount.set(a.accountId, (byAccount.get(a.accountId) || 0) + a.amountMinor);
+  }
+  return { byGoalAccount, byAccount };
+}
+
+const ceilDiv = (a, b) => Math.ceil(a / b);
+
+/*
+ inputs: { goals, allocations, accounts (Map), accountValues (Map accountId -> native value today),
+           toBase(minor, currency) -> base | null, today, essentialMonthly }
+*/
+export function goalsOverview({ goals, allocations, accounts, accountValues, toBase, today, essentialMonthly = 0 }) {
+  const { byGoalAccount, byAccount } = allocationTotals(allocations, { asOf: today });
+
+  // Over-allocation (AR-8.3): allocations stay as entered; coverage is pro-rata to what's really there.
+  const coverRatio = new Map();
+  const overAllocated = [];
+  for (const [accountId, total] of byAccount) {
+    const value = Math.max(0, accountValues.get(accountId) || 0);
+    if (total > value) {
+      overAllocated.push({ account: accounts.get(accountId), allocated: total, value, short: total - value });
+      coverRatio.set(accountId, total > 0 ? value / total : 0);
+    }
+  }
+
+  const rows = goals.filter((g) => !g.deleted).map((g) => {
+    let saved = 0;
+    let covered = 0;
+    const perAccount = [];
+    for (const [k, amt] of byGoalAccount) {
+      const [goalId, accountId] = k.split('|');
+      if (goalId !== g.id || !amt) continue;
+      const acc = accounts.get(accountId);
+      const base = toBase(amt, acc?.currency || 'MYR') ?? 0;
+      const ratio = coverRatio.get(accountId) ?? 1;
+      saved += base;
+      covered += Math.round(base * ratio);
+      perAccount.push({ account: acc, amount: amt, base, short: ratio < 1 });
+    }
+    const target = g.type === 'emergency' && g.targetMonthsOfExpenses && !g.targetMinor
+      ? g.targetMonthsOfExpenses * essentialMonthly
+      : g.targetMinor || 0;
+    const remaining = Math.max(0, target - covered);
+    const pct = target > 0 ? covered / target : 0;
+
+    // AR-8.9 required monthly to hit the date; AR-8.8 estimated completion from the plan or recent pace.
+    let requiredMonthly = null;
+    if (g.targetDate && remaining > 0) {
+      const months = Math.max(1, (Number(g.targetDate.slice(0, 4)) * 12 + Number(g.targetDate.slice(5, 7))) - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7))));
+      requiredMonthly = ceilDiv(remaining, months);
+    }
+    const pace = g.plannedMonthlyMinor > 0 ? g.plannedMonthlyMinor : recentPace(allocations, g.id, today, accounts, toBase);
+    let estCompletion = null;
+    if (remaining === 0 && target > 0) estCompletion = 'done';
+    else if (pace > 0) estCompletion = addMonths(monthOf(today), ceilDiv(remaining, pace));
+    const onTrack = target === 0 ? null
+      : remaining === 0 ? true
+      : !g.targetDate ? pace > 0
+      : estCompletion && estCompletion !== 'done' ? estCompletion <= monthOf(g.targetDate) : false;
+
+    return {
+      goal: g, target, saved, covered, remaining, pct: Math.min(1, pct), overshoot: Math.max(0, covered - target),
+      requiredMonthly, pace, estCompletion, onTrack, perAccount,
+      monthsCovered: g.type === 'emergency' && essentialMonthly > 0 ? covered / essentialMonthly : null,
+      nonLiquid: g.type === 'emergency' && perAccount.some((p) => p.account && !p.account.liquid) // AR-8.10 warning
+    };
+  });
+  return { rows, overAllocated, byAccount };
+}
+
+// Average net allocation per month over the last 3 months (AR-8.8 fallback).
+function recentPace(allocations, goalId, today, accounts, toBase) {
+  const from = addMonths(monthOf(today), -2); // this month and the two before: 3 months
+  let total = 0;
+  for (const a of allocations) {
+    if (a.deleted || a.goalId !== goalId || monthOf(a.effectiveDate) < from || a.effectiveDate > today) continue;
+    total += toBase(a.amountMinor, accounts.get(a.accountId)?.currency || 'MYR') ?? 0;
+  }
+  return Math.round(total / 3);
+}
+
+// AR-8.5: liquid balances not earmarked for any goal.
+export function freeToAllocate({ accounts, accountValues, byAccount, toBase }) {
+  let free = 0;
+  for (const a of accounts.values()) {
+    if (!a.liquid || a.archived || a.deleted) continue;
+    const left = Math.max(0, (accountValues.get(a.id) || 0) - (byAccount.get(a.id) || 0));
+    free += toBase(left, a.currency) ?? 0;
+  }
+  return free;
+}
+
+export const daysUntil = (today, date) => (date ? diffDays(today, date) : null);

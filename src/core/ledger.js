@@ -11,6 +11,9 @@ export const TX_TYPES = {
   card_payment: 'Card payment',
   loan_payment: 'Loan payment',
   trade: 'Investment trade',
+  contract_earned: 'Contract earned',
+  contract_receipt: 'Contract payment',
+  contract_writeoff: 'Contract write-off',
   refund: 'Refund',
   adjustment: 'Balance adjustment',
   opening: 'Opening balance'
@@ -20,7 +23,10 @@ export const SYSTEM_CATEGORY = {
   opening: 'cat-opening-balance-equity',
   fx: 'cat-fx-gain-loss',
   adjustment: 'cat-balance-adjustment',
-  interest: 'cat-loan-interest'
+  interest: 'cat-loan-interest',
+  contractIncome: 'cat-offshore-contract-income',
+  badDebt: 'cat-bad-debt',
+  deductions: 'cat-fees-charges'
 };
 
 /*
@@ -112,6 +118,45 @@ export function buildPostings(entry, ctx) {
       const sec = accountPosting(account, -dir * gross);
       sec.subLedger = 'securities';
       return [cash, sec];
+    }
+
+    case 'contract_earned': {
+      // AR-6.2: income recognised when earned; money is owed, not in the bank.
+      positive(entry.amountMinor);
+      const recv = accountPosting(account, entry.amountMinor);
+      return [recv, categoryPosting(SYSTEM_CATEGORY.contractIncome, -recv.baseAmountMinor, entry.description)];
+    }
+
+    case 'contract_receipt': {
+      // AR-6.3: cash in, receivable down. Not income again.
+      // amountMinor: received into accountId (its currency). toAmountMinor: receivable cleared (contract currency).
+      const recvAcc = need(ctx.accounts.get(entry.toAccountId), 'Missing receivable account');
+      positive(entry.amountMinor, 'Enter the amount received');
+      positive(entry.toAmountMinor, 'Enter how much of the contract this payment covers');
+      const bank = accountPosting(account, entry.amountMinor);
+      const recv = accountPosting(recvAcc, -entry.toAmountMinor);
+      // Clear the receivable at the rate it was booked at, so the FX gain/loss shows (TC-09).
+      if (entry.toBaseMinor != null) recv.baseAmountMinor = -entry.toBaseMinor;
+      const out = [bank, recv];
+      const diff = -(bank.baseAmountMinor + recv.baseAmountMinor);
+      // AR-6.5. Same currency: the native shortfall/excess is a deduction or extra income (valued at the
+      // book rate); whatever is left is exchange-rate movement. Different currencies: all FX.
+      let deduction = 0;
+      if (recvAcc.currency === account.currency && entry.toAmountMinor !== entry.amountMinor) {
+        deduction = Math.round((-recv.baseAmountMinor * (entry.toAmountMinor - entry.amountMinor)) / entry.toAmountMinor);
+        if (deduction > 0) out.push(categoryPosting(entry.differenceCategoryId || SYSTEM_CATEGORY.deductions, deduction, 'Deducted from payment'));
+        if (deduction < 0) out.push(categoryPosting(SYSTEM_CATEGORY.contractIncome, deduction, 'Paid more than expected'));
+      }
+      if (diff - deduction !== 0) out.push(categoryPosting(SYSTEM_CATEGORY.fx, diff - deduction, 'FX difference'));
+      return out;
+    }
+
+    case 'contract_writeoff': {
+      // AR-6.7: client never pays.
+      positive(entry.amountMinor);
+      const recv = accountPosting(account, -entry.amountMinor);
+      if (entry.toBaseMinor != null) recv.baseAmountMinor = -entry.toBaseMinor; // book rate, like receipts
+      return [recv, categoryPosting(SYSTEM_CATEGORY.badDebt, -recv.baseAmountMinor, 'Contract written off')];
     }
 
     case 'adjustment': {

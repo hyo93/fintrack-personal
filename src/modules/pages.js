@@ -4,7 +4,11 @@ import { formatDateTime } from '../core/format.js';
 import { backupStatus } from '../core/backup-status.js';
 import { exportFlow } from './backup/dialogs.js';
 import { SECONDARY } from './shell.js';
-import { lookups, cashPosition } from './finance.js';
+import { lookups, cashPosition, runwayFor, netWorthAt, goalsState } from './finance.js';
+import { progress } from './ui.js';
+import { monthEnd } from '../core/reports.js';
+import { addMonths } from '../core/dates.js';
+import { runwayText } from './forecast/view.js';
 import { money, txRow } from './ui.js';
 import { monthlySummary } from '../core/summary.js';
 import { dueItems } from '../core/recurring.js';
@@ -57,15 +61,29 @@ export async function renderHome(main, ctx) {
   const due = dueItems(repo.all('recurringTemplates'), txs, today, { aheadDays: 3 });
   const recent = txs.filter((t) => !t.deleted).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 6);
   const rate = summary.savingsRate;
+  const r = runwayFor(repo, today);
+  const dueOf = new Map(r.input.contracts.map((x) => [x.contract.id, x]));
+  const owedToYou = r.input.contracts.filter((x) => x.contract.status === 'earned').reduce((s, x) => s + x.dueBase, 0);
+  const upcomingPay = repo.all('contracts').filter((c) => ['confirmed', 'earned'].includes(c.status))
+    .sort((a, b) => a.expectedPayDate.localeCompare(b.expectedPayDate)).slice(0, 3);
 
   mount(main, h('div', { class: 'stack' },
     ...alerts,
-    h('section', { class: 'home-cash' },
-      h('div', {},
-        h('p', { class: 'muted small', text: 'Available cash' }),
-        h('p', { class: 'amount amount-xl', text: fmt(cash.total) }),
-        cash.missingFx.length > 0 && h('p', { class: 'small tone-warning', text: `Excludes ${cash.missingFx.length} account${cash.missingFx.length > 1 ? 's' : ''} without an exchange rate` })),
-      h('a', { class: 'btn btn-secondary btn-sm', href: '#/accounts' }, icon('wallet'), 'Accounts')),
+    h('a', { class: 'card runway runway-link', href: '#/forecast' },
+      h('p', { class: 'muted small', text: 'If no new contract comes, you can last' }),
+      h('p', { class: 'amount-xl', text: runwayText(r) }),
+      h('p', { class: 'small muted', text: `Available cash ${fmt(cash.total)}${r.input.essentialMonthly ? ` · essentials ${fmt(r.input.essentialMonthly)}/month` : ''}` }),
+      cash.missingFx.length > 0 && h('p', { class: 'small tone-warning', text: `Excludes ${cash.missingFx.length} account${cash.missingFx.length > 1 ? 's' : ''} without an exchange rate` })),
+    netWorthLine(repo, lk, today),
+    goalsStrip(repo, lk),
+    owedToYou > 0 && h('p', { class: 'small' }, h('span', { class: 'muted', text: 'Owed to you (earned, unpaid): ' }), h('strong', { class: 'amount', text: fmt(owedToYou) })),
+    upcomingPay.length > 0 && h('section', { class: 'stack-sm' },
+      h('div', { class: 'group-head' }, h('h2', { text: 'Contract payments coming' }), h('a', { class: 'btn btn-text', href: '#/contracts', text: 'Contracts' })),
+      h('ul', { class: 'list' }, upcomingPay.map((c) => h('li', {},
+        h('a', { class: 'list-item', href: `#/contracts/${c.id}` },
+          h('div', { class: 'grow' }, h('div', { class: 'tx-title', text: c.title }),
+            h('div', { class: `tx-sub ${c.expectedPayDate < today ? 'tone-warning' : ''}`, text: `${c.status === 'earned' ? 'Earned' : 'Confirmed'} · ${c.expectedPayDate < today ? 'overdue since' : 'expected'} ${formatDate(c.expectedPayDate)}` })),
+          h('span', { class: `amount ${dueOf.get(c.id)?.missingFx ? 'tone-warning' : ''}`, text: dueOf.get(c.id)?.missingFx ? `${c.currency}: no FX rate` : money(dueOf.get(c.id)?.dueBase || 0, 'MYR', lk.currencies) })))))),
     h('section', { class: 'stack-sm' },
       h('div', { class: 'group-head' }, h('h2', { text: formatMonth(month) }), h('a', { class: 'btn btn-text', href: `#/transactions?month=${month}`, text: 'All transactions' })),
       h('dl', { class: 'summary-bar' },
@@ -87,6 +105,35 @@ export async function renderHome(main, ctx) {
           h('div', {}, h('a', { class: 'btn btn-primary btn-sm', href: '#/transactions/new' }, icon('plus'), 'Add transaction')))),
     h('p', { class: 'small muted footnote' },
       icon('shield'), ` Encrypted on this device · Last backup ${lastBackupAt ? formatDateTime(lastBackupAt) : 'never'}`)));
+}
+
+// "Net worth is up RM 1,343 since October" (idea from the reference app), linking to the report.
+function netWorthLine(repo, lk, today) {
+  const now = netWorthAt(repo, today);
+  const prevMonth = addMonths(monthOf(today), -1);
+  const before = netWorthAt(repo, monthEnd(prevMonth));
+  const change = now.netWorth - before.netWorth;
+  const hasHistory = repo.all('transactions').some((t) => t.date <= monthEnd(prevMonth));
+  return h('a', { class: 'list-item card nw-line', href: '#/wealth' },
+    h('div', { class: 'grow' },
+      h('div', { class: 'tx-sub', text: 'Net worth' }),
+      h('div', { class: 'amount tx-title', text: money(now.netWorth, 'MYR', lk.currencies) })),
+    hasHistory && change !== 0 && h('span', { class: `small ${change > 0 ? 'tone-positive' : 'tone-negative'}`, text: `${change > 0 ? 'Up' : 'Down'} ${money(Math.abs(change), 'MYR', lk.currencies)} since ${formatMonth(prevMonth, 'long').split(' ')[0]}` }),
+    icon('chevron'));
+}
+
+function goalsStrip(repo, lk) {
+  const st = goalsState(repo);
+  const shown = st.rows.filter((r) => ['emergency', 'baby'].includes(r.goal.type)).slice(0, 2);
+  if (!shown.length) return null;
+  return h('section', { class: 'stack-sm' },
+    h('div', { class: 'group-head' }, h('h2', { text: 'Goals' }), h('a', { class: 'btn btn-text', href: '#/goals', text: `Free to set aside ${money(st.free, 'MYR', lk.currencies)}` })),
+    h('ul', { class: 'list' }, shown.map((r) => h('li', {},
+      h('a', { class: 'list-item goal-mini', href: `#/goals/${r.goal.id}` },
+        h('div', { class: 'grow stack-sm' },
+          h('div', { class: 'row-between' }, h('span', { class: 'tx-title', text: r.goal.name }), h('span', { class: 'amount small', text: `${Math.round(r.pct * 100)}%` })),
+          progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
+          h('span', { class: 'tx-sub', text: r.monthsCovered != null ? `${money(r.covered, 'MYR', lk.currencies)} · covers ${r.monthsCovered.toFixed(1)} months` : `${money(r.covered, 'MYR', lk.currencies)} of ${money(r.target, 'MYR', lk.currencies)}` })))))));
 }
 
 export function renderMore(main) {

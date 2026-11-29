@@ -114,7 +114,17 @@ Each has a recommended default that the rest of the specs assume.
 | D11 | EPF employer contributions | Recorded only via EPF statement valuation (not as income). Voluntary self-contributions are transfers. | Book employer share as non-cash income. |
 | D12 | Tech stack | **Vanilla JS ES modules, no framework, no build.** Charts via one vendored library (uPlot or Chart.js). Tests via `node --test`. | Preact/Lit via CDN. |
 
-## 9. Glossary
+## 9. Backlog: ideas from the reference app (edwardDev89/fintrack, reviewed 2026-11-29)
+
+| Idea | Phase |
+|---|---|
+| Home greeting with a one-line change summary ("Net worth is up RM 1,343 since Sep") | 07 |
+| Allocation as a top-5 + Others stacked bar, opened inside its card | 07 |
+| Solid top bar and safe-area spacing so iOS Home Screen apps clear the status bar | 05 (done) |
+| User guide: the Home Screen app and Safari keep separate storage on iPhone | 08 |
+| Show loan progress as "Instalment 23/60" when the term is known | 05 |
+
+## 10. Glossary
 
 | Term | Meaning |
 |---|---|

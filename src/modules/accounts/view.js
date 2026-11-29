@@ -3,9 +3,9 @@ import { h, mount, icon, field, busy } from '../../components/dom.js';
 import { toast } from '../../components/feedback.js';
 import { parseAmount, toInputString, MoneyError } from '../../core/money.js';
 import { todayISO, formatDate, formatMonth, monthOf } from '../../core/dates.js';
-import { ACCOUNT_TYPES, ACCOUNT_GROUPS, groupOf, isLoan } from '../../core/accounts.js';
+import { ACCOUNT_TYPES, USER_ACCOUNT_TYPES, ACCOUNT_GROUPS, groupOf, isLoan, isSystemAccount } from '../../core/accounts.js';
 import { displayBalance, registerRows } from '../../core/balances.js';
-import { INTEREST_METHODS, payoffProjection } from '../../core/loans.js';
+import { INTEREST_METHODS, payoffProjection, instalmentNumber } from '../../core/loans.js';
 import {
   lookups, balances, cashPosition, saveAccount, setAccountArchived, reconcile, netWorthAt,
   addValuation, loanTermsFor, saveLoanTerms, validateLoanTerms, LedgerError
@@ -31,7 +31,7 @@ function renderList(main, ctx) {
   const today = todayISO();
   const sheet = netWorthAt(ctx.repo, today);
   const itemOf = new Map(sheet.items.map((i) => [i.account.id, i]));
-  const all = [...lk.accounts.values()].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const all = [...lk.accounts.values()].filter((a) => !isSystemAccount(a)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   const active = all.filter((a) => !a.archived);
   const archived = all.filter((a) => a.archived);
 
@@ -91,7 +91,7 @@ function renderAccountForm(main, ctx, id) {
   const initialType = prev?.type || ctx.params.query.get('type') || 'bank';
 
   const name = h('input', { class: 'input', value: prev?.name || '', maxlength: 60, autocomplete: 'off', placeholder: 'e.g. Maybank Savings' });
-  const type = select(Object.entries(ACCOUNT_TYPES).map(([k, d]) => [k, d.label]), initialType);
+  const type = select(Object.entries(USER_ACCOUNT_TYPES).map(([k, d]) => [k, d.label]), initialType);
   const currency = select([...lk.currencies.values()].map((c) => [c.code, `${c.code} · ${c.name}`]), prev?.currency || 'MYR');
   const liquid = h('input', { type: 'checkbox', checked: prev ? prev.liquid : ACCOUNT_TYPES[initialType].liquid });
   const institution = h('input', { class: 'input', value: prev?.institution || '', maxlength: 60, placeholder: 'Bank or provider (optional)' });
@@ -253,6 +253,8 @@ function loanPanel(repo, lk, account, owedNow) {
     h('dl', { class: 'kv' },
       h('dt', { text: 'Interest rate' }), h('dd', { text: `${terms.annualRatePct}% a year` }),
       h('dt', { text: 'Instalment' }), h('dd', { text: `${fmt(terms.instalmentMinor)}${terms.paymentDay ? ` on day ${terms.paymentDay}` : ''}` }),
+      terms.termMonths > 0 && terms.startDate && h('dt', { text: 'Progress' }),
+      terms.termMonths > 0 && terms.startDate && h('dd', { text: `Instalment ${Math.min(terms.termMonths, Math.max(1, instalmentNumber(terms, todayISO())))} of ${terms.termMonths}` }),
       h('dt', { text: 'Paid off' }), h('dd', { text: projection?.neverPaysOff ? 'Never at this instalment' : projection?.payoffMonth ? `${formatMonth(projection.payoffMonth)} (${projection.months} months)` : '—' }),
       h('dt', { text: 'Interest still to pay' }), h('dd', { text: projection && !projection.neverPaysOff ? `≈ ${fmt(projection.totalInterest)}` : '—' })),
     projection?.neverPaysOff && h('p', { class: 'small tone-warning', text: 'The instalment doesn’t cover the monthly interest. Check the rate and instalment.' }),
