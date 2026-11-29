@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- GitHub Pages deployment via Actions (tests gate the deploy; only app files are published). D13 decided.
+
 ## [0.2.0] — 2026-11-29 — Phase 02: foundation & data security
 
 ### Added

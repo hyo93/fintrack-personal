@@ -97,7 +97,7 @@ Multi-user, multi-household and accountant access are **out of scope**.
 
 Each has a recommended default that the rest of the specs assume.
 
-**2026-11-29: D1–D12 all approved by the owner as recommended.** D13 (hosting for a private repo) is open and will be decided in Phase 02; the GitHub Pages references in SYSTEM_ARCHITECTURE §10 depend on it.
+**2026-11-29: D1–D12 all approved by the owner as recommended.** **D13 (hosting), decided 2026-11-29:** the code repo `fintrack-personal` is public and served by GitHub Pages, deployed by GitHub Actions after tests pass. The repo contains code and docs only; financial data never leaves the device, and backups go to the private `fintrack-backups` repo.
 
 | ID | Decision | Recommended default | Alternative |
 |---|---|---|---|
