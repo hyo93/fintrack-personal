@@ -32,7 +32,7 @@ export function accountSelect(accounts, value, { filter = () => true, placeholde
 
 // Parent/child grouping, archived hidden unless selected.
 export function categoryOptions(categories, kind, value) {
-  const list = [...categories.values()].filter((c) => c.kind === kind && !c.deleted && (!c.archived || c.id === value));
+  const list = [...categories.values()].filter((c) => c.kind === kind && !c.deleted && ((!c.archived && !c.hidden) || c.id === value));
   const roots = list.filter((c) => !c.parentId).sort((a, b) => a.name.localeCompare(b.name));
   const out = [];
   for (const r of roots) {

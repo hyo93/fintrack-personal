@@ -6,8 +6,9 @@ export const ACCOUNT_TYPES = {
   ewallet: { label: 'E-wallet', class: 'asset', liquid: true, group: 'ewallet', mode: 'ledger' },
   fixed_deposit: { label: 'Fixed deposit', class: 'asset', liquid: false, group: 'cash', mode: 'ledger' },
   brokerage: { label: 'Brokerage / investment', class: 'asset', liquid: false, group: 'invest', mode: 'holdings' },
-  crypto_wallet: { label: 'Crypto wallet', class: 'asset', liquid: false, group: 'invest', mode: 'holdings' },
+  crypto_wallet: { label: 'Crypto wallet', class: 'asset', liquid: false, group: 'invest', mode: 'holdings', hidden: true }, // a Bitcoin ETF is a normal US holding
   epf: { label: 'EPF / KWSP', class: 'asset', liquid: false, group: 'retirement', mode: 'valuation' },
+  epf_flexible: { label: 'EPF Akaun Fleksibel', class: 'asset', liquid: false, group: 'retirement', mode: 'valuation' },
   property: { label: 'Property', class: 'asset', liquid: false, group: 'property', mode: 'valuation' },
   other_asset: { label: 'Other asset (car, gold…)', class: 'asset', liquid: false, group: 'other', mode: 'valuation' },
   credit_card: { label: 'Credit card', class: 'liability', liquid: false, group: 'card', mode: 'ledger' },
@@ -19,7 +20,7 @@ export const ACCOUNT_TYPES = {
   receivable: { label: 'Owed to you', class: 'asset', liquid: false, group: 'receivable', mode: 'ledger', system: true }
 };
 
-export const USER_ACCOUNT_TYPES = Object.fromEntries(Object.entries(ACCOUNT_TYPES).filter(([, d]) => !d.system));
+export const USER_ACCOUNT_TYPES = Object.fromEntries(Object.entries(ACCOUNT_TYPES).filter(([, d]) => !d.system && !d.hidden));
 export const isSystemAccount = (account) => Boolean(ACCOUNT_TYPES[account?.type]?.system);
 
 export const ACCOUNT_GROUPS = [

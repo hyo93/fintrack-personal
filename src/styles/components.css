@@ -450,3 +450,20 @@ a.runway-link:hover { border-color: var(--accent); }
 .commit-items a:hover { color: var(--accent); }
 .commit-group > summary .grow { flex: 1; }
 .commit-group > summary::after { margin-left: var(--s2); }
+
+/* ---------- Personalisation (v1.1) ---------- */
+.status-line { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); text-decoration: none; }
+.status-line .icon { color: var(--accent); }
+.alert.reserve { text-decoration: none; color: var(--text); }
+.alert-ok { background: var(--accent-soft); }
+.alert-ok .icon { color: var(--accent); }
+.runway .kv { margin-top: var(--s3); }
+.nw-card { display: grid; gap: var(--s2); color: var(--text); text-decoration: none; }
+.tier-bar { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.tier-bar span { min-width: 0; }
+.tier-1 { background: var(--series-1); }
+.tier-2 { background: var(--series-3); }
+.tier-3 { background: var(--series-4); }
+.key-swatch.tier-1, .key-swatch.tier-2, .key-swatch.tier-3 { display: inline-block; }
+.plan-line { grid-template-columns: 1fr 120px auto; }
+.plan-line > input:nth-of-type(2) { grid-column: auto; }

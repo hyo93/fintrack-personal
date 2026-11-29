@@ -147,7 +147,40 @@ test('flat-rate interest stops after the term', async () => {
 
 test('migrations run on existing data without loss', async () => {
   const { repo, meta } = await setup();
-  assert.equal(await meta.get('dataVersion'), 2);
+  assert.equal(await meta.get('dataVersion'), 3);
   void runMigrations;
   void repo;
+});
+
+test('property equity from linked loans; debt paid this year; position metrics', async () => {
+  const { propertyEquity, debtPaidThisYear, positionFor } = await import('../../src/modules/finance.js');
+  const { todayISO } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const house = await saveAccount(repo, { name: 'Property 1', type: 'property', currency: 'MYR', openingMinor: 45_000_000 });
+  const mortgage = await saveAccount(repo, { name: 'Property loan 1', type: 'housing_loan', currency: 'MYR', openingMinor: 30_000_000, linkedAssetAccountId: house.id });
+  await saveLoanTerms(repo, mortgage.id, { annualRatePct: '4', instalmentMinor: 135_300 });
+  const eq = propertyEquity(repo)[0];
+  assert.equal(eq.equity, 15_000_000);
+  assert.equal(Math.round(eq.ltv * 100), 67);
+  await saveTransaction(repo, { type: 'loan_payment', date: todayISO(), accountId: bank.id, toAccountId: mortgage.id, amountMinor: 135_300, interestMinor: 100_000, clientRequestId: 'pay' });
+  const paid = debtPaidThisYear(repo);
+  assert.deepEqual(paid, { interest: 100_000, principal: 35_300 });
+  const p = positionFor(repo);
+  assert.equal(p.burn.loans, 135_300 + 0); // home loan from setup has no terms
+  assert.ok(p.tiers[3] > 0 && p.tiers[1] > 0);
+  assert.equal(p.reserve.minMonths, 3);
+});
+
+test('a mortgage can be unlinked from its property', async () => {
+  const { propertyEquity } = await import('../../src/modules/finance.js');
+  const { repo } = await setup();
+  const house = await saveAccount(repo, { name: 'Property 2', type: 'property', currency: 'MYR', openingMinor: 40_000_000 });
+  const loan = await saveAccount(repo, { name: 'Loan 2', type: 'housing_loan', currency: 'MYR', openingMinor: 35_000_000, linkedAssetAccountId: house.id });
+  assert.equal(propertyEquity(repo)[0].equity, 5_000_000);
+  await saveAccount(repo, { ...repo.get('accounts', loan.id), linkedAssetAccountId: null });
+  assert.equal(repo.get('accounts', loan.id).linkedAssetAccountId, null);
+  assert.equal(propertyEquity(repo)[0].equity, 40_000_000);
+  // Saving without the field keeps the link as it was.
+  await saveAccount(repo, { id: loan.id, name: 'Loan 2', type: 'housing_loan', currency: 'MYR' });
+  assert.equal(repo.get('accounts', loan.id).linkedAssetAccountId, null);
 });

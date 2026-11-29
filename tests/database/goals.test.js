@@ -116,3 +116,19 @@ test('future-dated earmarks count against free balance; release checks existence
   await assert.rejects(allocateToGoal(repo, { goalId: baby.id, accountId: bank.id, amountMinor: 1_000_000 }), /not yet set aside/);
   await assert.rejects(releaseFromGoal(repo, { goalId: 'nope', accountId: bank.id, amountMinor: 1 }), LedgerError);
 });
+
+test('baby goal from a cost plan; future costs reach the forecast but not today’s commitments', async () => {
+  const { planFutureCost, commitmentsFor, forecast } = await import('../../src/modules/finance.js');
+  const { repo, bank } = await setup();
+  const g = await saveGoal(repo, { name: 'Baby', type: 'baby', targetDate: '2027-05-15', costPlan: [{ label: 'Delivery', amountMinor: 800_000 }, { label: 'Equipment', amountMinor: 300_000 }, { label: '', amountMinor: 5 }] });
+  assert.equal(g.targetMinor, 1_100_000);
+  assert.equal(g.costPlan.length, 2);
+  await planFutureCost(repo, { name: 'Baby monthly costs', categoryId: 'cat-pregnancy-baby-care', accountId: bank.id, amountMinor: 150_000, startDate: '2027-05-01', monthly: true });
+  await planFutureCost(repo, { name: 'Delivery', categoryId: 'cat-delivery-hospital', accountId: bank.id, amountMinor: 800_000, startDate: '2027-05-10' });
+  assert.equal(commitmentsFor(repo).total, 0);
+  const f = forecast(repo, 'base', { today: '2026-11-29' });
+  const may = f.months.find((m) => m.month === '2027-05');
+  assert.equal(may.byKind.fixed, -950_000);
+  assert.equal(f.months.find((m) => m.month === '2027-06').byKind.fixed, -150_000);
+  assert.equal(repo.all('transactions').filter((t) => t.recurringTemplateId).length, 0);
+});

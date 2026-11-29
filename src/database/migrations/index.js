@@ -4,8 +4,9 @@ import { DATA_STORES } from '../schema.js';
 import { takeSnapshot } from '../snapshots.js';
 import m001 from './001-initial-seed.js';
 import m002 from './002-holdings-accounts.js';
+import m003 from './003-personal-categories.js';
 
-export const MIGRATIONS = [m001, m002];
+export const MIGRATIONS = [m001, m002, m003];
 export const DATA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class MigrationError extends Error {

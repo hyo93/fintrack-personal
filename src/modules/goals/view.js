@@ -95,6 +95,29 @@ function renderForm(main, ctx, id) {
   const months = h('input', { class: 'input', type: 'number', min: 1, max: 24, value: prev?.targetMonthsOfExpenses || 6 });
   const target = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00', value: prev?.targetMinor ? toInputString(prev.targetMinor) : '' });
   const date = h('input', { class: 'input', type: 'date', value: prev?.targetDate || '' });
+  // Cost plan: the baby fund target is the sum of what each stage will cost.
+  const BABY_PLAN = ['Check-ups & scans', 'Delivery & hospital', 'Confinement (pantang)', 'Baby equipment', 'First 3 months of baby costs'];
+  const plan = (prev?.costPlan?.length ? prev.costPlan : startType === 'baby' ? BABY_PLAN.map((label) => ({ label, amountMinor: 0 })) : []).map((i) => ({ ...i }));
+  const planBox = h('div', { class: 'field' });
+  const drawPlan = () => {
+    const total = plan.reduce((s, i) => s + (i.amountMinor || 0), 0);
+    mount(planBox,
+      h('span', { class: 'label', text: 'Cost plan' }),
+      h('ul', { class: 'split-list' }, plan.map((item, i) => {
+        const label = h('input', { class: 'input', value: item.label, 'aria-label': `Cost ${i + 1} name` });
+        label.addEventListener('change', () => { item.label = label.value; });
+        const amt = h('input', { class: 'input split-amount', inputmode: 'decimal', placeholder: '0.00', value: item.amountMinor ? toInputString(item.amountMinor) : '', 'aria-label': `Cost ${i + 1} amount` });
+        amt.addEventListener('change', () => { try { item.amountMinor = parseAmount(amt.value) || 0; } catch { item.amountMinor = 0; } drawPlan(); });
+        return h('li', { class: 'split-line plan-line' }, label, amt,
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Remove ${item.label}`, onClick: () => { plan.splice(i, 1); drawPlan(); syncLater(); } }, icon('x')));
+      })),
+      h('div', { class: 'row-between' },
+        h('button', { class: 'btn btn-text', type: 'button', onClick: () => { plan.push({ label: '', amountMinor: 0 }); drawPlan(); } }, icon('plus'), 'Add cost'),
+        h('span', { class: 'amount', text: `Target ${money(total, 'MYR', lk.currencies)}` })),
+      h('p', { class: 'field-hint', text: 'Leave amounts you don’t know yet at zero and fill them in later. Government vs private hospital makes the biggest difference.' }));
+  };
+  drawPlan();
+  let syncLater = () => {};
   const planned = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00', value: prev?.plannedMonthlyMinor ? toInputString(prev.plannedMonthlyMinor) : '' });
   const err = h('div', { class: 'form-error', role: 'alert' });
   const autoRow = h('div', { class: 'stack-sm' },
@@ -103,19 +126,27 @@ function renderForm(main, ctx, id) {
     field({ label: 'Months of essentials', input: months }).el);
   const targetField = field({ label: 'Target amount', input: target });
   const sync = () => {
+    // The plan replaces the target only for a baby goal, or when the user actually entered plan amounts.
+    const usePlan = type.value === 'baby' || plan.some((i) => i.amountMinor > 0);
+    planBox.hidden = !usePlan;
     autoRow.hidden = type.value !== 'emergency';
     months.closest('.field').hidden = !auto.checked;
-    targetField.el.hidden = type.value === 'emergency' && auto.checked;
+    targetField.el.hidden = (type.value === 'emergency' && auto.checked) || usePlan;
   };
-  type.addEventListener('change', () => { if (!prev && (!name.value || Object.values(GOAL_TYPES).includes(name.value))) name.value = GOAL_TYPES[type.value]; sync(); });
+  type.addEventListener('change', () => {
+    if (!prev && (!name.value || Object.values(GOAL_TYPES).includes(name.value))) name.value = GOAL_TYPES[type.value];
+    if (type.value === 'baby' && !plan.length) { plan.push(...BABY_PLAN.map((label) => ({ label, amountMinor: 0 }))); drawPlan(); }
+    sync();
+  });
   auto.addEventListener('change', sync);
+  syncLater = sync;
 
   const save = h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: prev ? 'Save' : 'Create goal' });
   const form = h('form', { class: 'tx-form', novalidate: true },
     field({ label: 'Type', input: type }).el,
     field({ label: 'Name', input: name }).el,
-    autoRow, targetField.el,
-    h('div', { class: 'grid-2' }, field({ label: 'Target date (optional)', input: date }).el, field({ label: 'Plan to add each month', input: planned }).el),
+    autoRow, targetField.el, planBox,
+    h('div', { class: 'grid-2' }, field({ label: startType === 'baby' ? 'Due date' : 'Target date (optional)', input: date }).el, field({ label: 'Plan to add each month', input: planned }).el),
     err,
     h('div', { class: 'form-actions' }, save,
       prev && h('div', { class: 'btn-row secondary-actions' }, h('button', { class: 'btn btn-secondary btn-danger-text', type: 'button', onClick: async () => {
@@ -130,6 +161,7 @@ function renderForm(main, ctx, id) {
       const g = await saveGoal(repo, {
         id: prev?.id, name: name.value, type: type.value,
         targetMinor: type.value === 'emergency' && auto.checked ? 0 : parseAmount(target.value) || 0,
+        costPlan: planBox.hidden ? [] : plan,
         targetMonthsOfExpenses: type.value === 'emergency' && auto.checked ? months.value : 0,
         targetDate: date.value, plannedMonthlyMinor: parseAmount(planned.value) || 0
       });

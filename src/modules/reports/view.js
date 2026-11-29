@@ -2,15 +2,20 @@
 import { h, mount, icon } from '../../components/dom.js';
 import { confirmDialog, toast } from '../../components/feedback.js';
 import { toInputString } from '../../core/money.js';
-import { todayISO, formatMonth, monthOf, addMonths } from '../../core/dates.js';
+import { todayISO, formatMonth, monthOf, addMonths, formatDate } from '../../core/dates.js';
 import { ACCOUNT_GROUPS, groupOf, isLoan } from '../../core/accounts.js';
 import { PERIODS, periodMonths, cashflowByMonth, spendingByCategory, netWorthBridge, monthEnd, toCsv } from '../../core/reports.js';
 import { payoffProjection } from '../../core/loans.js';
 import { lineChart, columnChart, rankedBars, stackedBar } from '../../components/chart.js';
-import { lookups, netWorthAt, loanTermsFor, balances } from '../finance.js';
+import { monthlySummary } from '../../core/summary.js';
+import { lookups, netWorthAt, loanTermsFor, balances, positionFor, debtPaidThisYear, contractState } from '../finance.js';
+import { liquidityTier, TIER_LABELS } from '../../core/position.js';
+import { SPENDING_TYPES } from '../../database/migrations/003-personal-categories.js';
+import { diffDays, addDays } from '../../core/dates.js';
+import { isLive } from '../../core/ledger.js';
 import { money, select, segmented, emptyState } from '../ui.js';
 
-const REPORTS = [['cashflow', 'Cashflow'], ['spending', 'Spending'], ['networth', 'Net worth'], ['allocation', 'Allocation'], ['debt', 'Debt']];
+const REPORTS = [['cashflow', 'Cashflow'], ['spending', 'Spending'], ['contracts', 'Contracts'], ['networth', 'Net worth'], ['allocation', 'Allocation'], ['debt', 'Debt']];
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
 
 export function renderReports(main, ctx) {
@@ -38,7 +43,8 @@ export function renderReports(main, ctx) {
 
   const body = {
     cashflow: () => cashflowReport(repo, lk, months, basis, fmt, (b) => go(report, { basis: b })),
-    spending: () => spendingReport(repo, lk, months, fmt),
+    spending: () => spendingReport(repo, lk, months, fmt, q.get('by') === 'type', (by) => go(report, { by })),
+    contracts: () => contractsReport(repo, lk, today, fmt),
     networth: () => networthReport(repo, lk, months, fmt),
     allocation: () => allocationReport(repo, lk, today, fmt),
     debt: () => debtReport(repo, lk, today, fmt)
@@ -51,7 +57,7 @@ export function renderReports(main, ctx) {
     body));
 }
 
-function dataTable(columns, rows, filename) {
+function dataTable(columns, rows, filename, open = false) {
   const table = h('table', { class: 'table' },
     h('thead', {}, h('tr', {}, columns.map((c) => h('th', { class: c.num ? 'num' : '', text: c.label })))),
     h('tbody', {}, rows.map((r) => h('tr', {}, columns.map((c) => h('td', { class: c.num ? 'num' : '', text: c.show ? c.show(r) : c.value(r) }))))));
@@ -64,7 +70,7 @@ function dataTable(columns, rows, filename) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(`Saved ${filename}`);
   } }, icon('download'), 'CSV');
-  return h('details', { class: 'more' }, h('summary', { text: 'Show data' }), table, exportBtn);
+  return h('details', { class: 'more', open }, h('summary', { text: open ? 'Contracts' : 'Show data' }), table, exportBtn);
 }
 
 const plain = (minor) => toInputString(minor); // CSV numbers only; display uses money()
@@ -100,10 +106,11 @@ function cashflowReport(repo, lk, months, basis, fmt, setBasis) {
     ], rows, `fintrack-cashflow-${months[0]}-${months.at(-1)}.csv`));
 }
 
-function spendingReport(repo, lk, months, fmt) {
-  const s = spendingByCategory(repo.all('transactions'), lk.categories, months);
+function spendingReport(repo, lk, months, fmt, byType, setBy) {
+  const s = byType ? spendingByType(repo, lk, months) : spendingByCategory(repo.all('transactions'), lk.categories, months);
   if (!s.rows.length) return emptyState({ ic: 'chart', title: 'No spending in this period' });
   return h('div', { class: 'stack' },
+    segmented([['category', 'By category'], ['type', 'By type']], byType ? 'type' : 'category', (v) => setBy(v === 'type' ? 'type' : ''), 'Group spending'),
     h('p', {}, h('span', { class: 'muted', text: 'Total spending ' }), h('strong', { class: 'amount', text: fmt(s.total) }),
       months.length > 1 && h('span', { class: 'muted', text: ` · ${fmt(Math.round(s.total / months.length))}/month` })),
     rankedBars({
@@ -121,7 +128,8 @@ function networthReport(repo, lk, months, fmt) {
   const history = [addMonths(months[0], -1), ...months].map((m) => {
     const asOf = m === monthOf(todayISO()) ? todayISO() : monthEnd(m);
     const s = netWorthAt(repo, asOf);
-    return { month: m, netWorth: s.netWorth, assets: s.assets, liabilities: s.liabilities };
+    const liquid = s.items.filter((i) => liquidityTier(i.account) === 1 && i.base != null).reduce((a, i) => a + i.base, 0);
+    return { month: m, netWorth: s.netWorth, assets: s.assets, liabilities: s.liabilities, liquid };
   });
   const b = netWorthBridge({ transactions: repo.all('transactions'), categories: lk.categories, months, openingNetWorth: history[0].netWorth, closingNetWorth: history.at(-1).netWorth, asOf: todayISO() });
   const change = b.closing - b.opening;
@@ -132,7 +140,8 @@ function networthReport(repo, lk, months, fmt) {
     lineChart({
       labels: shown.map((r) => formatMonth(r.month, 'short').split(' ')[0]),
       tooltipLabels: shown.map((r) => `End of ${formatMonth(r.month)}`),
-      series: [{ name: 'Net worth', color: 'var(--series-1)', values: shown.map((r) => r.netWorth / 100) }],
+      // Net worth next to spendable cash: wealthy on paper vs cash in hand.
+      series: [{ name: 'Net worth', color: 'var(--series-1)', values: shown.map((r) => r.netWorth / 100) }, { name: 'Cash you can spend', color: 'var(--series-3)', values: shown.map((r) => r.liquid / 100) }],
       format: (v) => fmt(Math.round(v * 100)),
       ariaLabel: `Net worth at each month end, from ${fmt(shown[0].netWorth)} to ${fmt(shown.at(-1).netWorth)}.`
     }),
@@ -150,7 +159,8 @@ function networthReport(repo, lk, months, fmt) {
       { label: 'Month end', value: (r) => r.month, show: (r) => formatMonth(r.month) },
       { label: 'Assets', num: true, value: (r) => plain(r.assets), show: (r) => fmt(r.assets) },
       { label: 'Liabilities', num: true, value: (r) => plain(r.liabilities), show: (r) => fmt(r.liabilities) },
-      { label: 'Net worth', num: true, value: (r) => plain(r.netWorth), show: (r) => fmt(r.netWorth) }
+      { label: 'Net worth', num: true, value: (r) => plain(r.netWorth), show: (r) => fmt(r.netWorth) },
+      { label: 'Cash', num: true, value: (r) => plain(r.liquid), show: (r) => fmt(r.liquid) }
     ], shown, `fintrack-networth-${months[0]}-${months.at(-1)}.csv`));
 }
 
@@ -173,6 +183,8 @@ function allocationReport(repo, lk, today, fmt) {
     h('p', {}, h('span', { class: 'muted', text: 'Total assets ' }), h('strong', { class: 'amount', text: fmt(total) })),
     missingFxNote(sheet.missing.filter((a) => a.class === 'asset').map((a) => a.name).concat(unpriced)),
     stackedBar({ segments, format: fmt, ariaLabel: `Assets by type: ${segments.map((s) => `${s.label} ${fmt(s.value)}`).join(', ')}.` }),
+    liquiditySection(repo, assets, fmt),
+    currencySection(assets, fmt),
     topHoldings.length > 0 && h('section', { class: 'stack-sm' }, h('h2', { class: 'label', text: 'Largest investments' }),
       rankedBars({ rows: topHoldings, format: fmt, ariaLabel: 'Largest investment holdings by market value.' })),
     dataTable([
@@ -197,8 +209,15 @@ function debtReport(repo, lk, today, fmt) {
   if (!rows.length) return emptyState({ ic: 'wealth', title: 'Nothing owed', body: 'Loans and card balances you add appear here with their payoff dates.' });
   const total = rows.reduce((s, r) => s + r.owed, 0);
   const monthly = rows.reduce((s, r) => s + (r.terms?.instalmentMinor || 0), 0);
+  const pos = positionFor(repo, today);
+  const paid = debtPaidThisYear(repo, today);
+  const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
   return h('div', { class: 'stack' },
     missingFxNote(missing),
+    h('dl', { class: 'summary-bar' },
+      h('div', {}, h('dt', { text: 'Loans vs income' }), h('dd', { class: `amount ${pos.ratios.debtService > 0.5 ? 'tone-warning' : ''}`, text: pct(pos.ratios.debtService) }), h('dd', { class: 'tx-sub', text: 'instalments ÷ 12-mo avg income' })),
+      h('div', {}, h('dt', { text: 'Debt vs assets' }), h('dd', { class: 'amount', text: pct(pos.ratios.debtToAsset) })),
+      h('div', {}, h('dt', { text: `Paid in ${today.slice(0, 4)}` }), h('dd', { class: 'amount', text: fmt(paid.principal) }), h('dd', { class: 'tx-sub', text: `principal · ${fmt(paid.interest)} interest` }))),
     h('dl', { class: 'summary-bar' },
       h('div', {}, h('dt', { text: 'Total owed' }), h('dd', { class: 'amount', text: fmt(total) })),
       h('div', {}, h('dt', { text: 'Monthly instalments' }), h('dd', { class: 'amount', text: fmt(monthly) })),
@@ -214,4 +233,77 @@ function debtReport(repo, lk, today, fmt) {
       { label: 'Instalment', num: true, value: (r) => (r.terms?.instalmentMinor ? plain(r.terms.instalmentMinor) : ''), show: (r) => (r.terms?.instalmentMinor ? fmt(r.terms.instalmentMinor) : '—') },
       { label: 'Paid off', value: (r) => r.payoff?.payoffMonth || '', show: (r) => (r.payoff?.payoffMonth ? formatMonth(r.payoff.payoffMonth) : '—') }
     ], rows, `fintrack-debt-${today}.csv`));
+}
+
+// By type (PERSONALIZATION.md §5), using each category's own type, sub-categories included.
+function spendingByType(repo, lk, months) {
+  const totals = Object.fromEntries(Object.keys(SPENDING_TYPES).map((t) => [t, 0]));
+  for (const m of months) {
+    for (const [id, v] of monthlySummary(repo.all('transactions'), lk.categories, m).byCategory) {
+      const c = lk.categories.get(id);
+      if (c?.kind === 'expense') totals[c.spendingType || 'discretionary'] += v;
+    }
+  }
+  const total = Object.values(totals).reduce((a, b) => a + b, 0);
+  return { total, rows: Object.entries(SPENDING_TYPES).map(([t, name]) => ({ id: t, name, amount: totals[t], share: total ? totals[t] / total : 0 })).filter((r) => r.amount > 0) };
+}
+
+// Liquidity tiers: what you can spend now vs sell vs what's locked.
+function liquiditySection(repo, assets, fmt) {
+  const totals = { 1: 0, 2: 0, 3: 0 };
+  for (const i of assets) totals[liquidityTier(i.account)] += i.base;
+  const segs = [1, 2, 3].map((t, i) => ({ label: TIER_LABELS[t], value: totals[t], color: SERIES[i === 0 ? 0 : i === 1 ? 2 : 3] }));
+  return h('section', { class: 'stack-sm' }, h('h2', { class: 'label', text: 'How quickly you can use it' }),
+    stackedBar({ segments: segs, format: fmt, ariaLabel: segs.map((s) => `${s.label} ${fmt(s.value)}`).join(', ') }));
+}
+
+// Currency exposure of assets (MYR vs USD…), in MYR.
+function currencySection(assets, fmt) {
+  const by = new Map();
+  for (const i of assets) by.set(i.account.currency, (by.get(i.account.currency) || 0) + i.base);
+  if (by.size < 2) return null;
+  const segs = [...by].sort((a, b) => b[1] - a[1]).map(([cur, value], i) => ({ label: cur, value, color: SERIES[i] }));
+  return h('section', { class: 'stack-sm' }, h('h2', { class: 'label', text: 'Currency exposure' }),
+    stackedBar({ segments: segs, format: fmt, ariaLabel: segs.map((s) => `${s.label} ${fmt(s.value)}`).join(', ') }));
+}
+
+// Contract income: what each contract paid, time worked vs off, true average monthly income.
+function contractsReport(repo, lk, today, fmt) {
+  const contracts = repo.all('contracts').filter((c) => ['earned', 'received'].includes(c.status));
+  // Days worked: every non-cancelled contract with work dates (incl. the one you're on now), overlaps merged.
+  const intervals = repo.all('contracts').filter((c) => c.status !== 'cancelled' && c.startDate && c.endDate && c.startDate <= today)
+    .map((c) => [c.startDate, c.endDate > today ? today : c.endDate]).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!contracts.length) return emptyState({ ic: 'briefcase', title: 'No completed contracts yet', body: 'Contracts you mark earned or received appear here with what they paid and how long they took.' });
+  const from = addMonths(monthOf(today), -11) + '-01';
+  const received12 = repo.all('transactions').filter((t) => isLive(t) && t.type === 'contract_receipt' && t.date >= from && t.date <= today)
+    .reduce((s, t) => s + t.postings.filter((p) => p.accountId && p.amountMinor > 0).reduce((a, p) => a + p.baseAmountMinor, 0), 0);
+  let daysWorked = 0;
+  let cursor = null;
+  for (const [s0, e] of intervals) {
+    if (e < from) continue;
+    let s = s0 < from ? from : s0;
+    if (cursor && s <= cursor) s = addDays(cursor, 1);
+    if (s <= e) { daysWorked += diffDays(s, e) + 1; cursor = e; }
+  }
+  const rows = contracts.map((c) => {
+    const st = contractState(repo, c);
+    const days = c.startDate && c.endDate ? diffDays(c.startDate, c.endDate) + 1 : null;
+    const paid = st.ledger.receivedBase;
+    const value = lk.toBase(c.netMinor, c.currency, today)?.baseMinor ?? 0;
+    return { c, days, paid, value, perDay: days ? Math.round((paid || value) / days) : null };
+  }).sort((a, b) => (b.c.endDate || b.c.expectedPayDate).localeCompare(a.c.endDate || a.c.expectedPayDate));
+  const span = diffDays(from, today) + 1;
+  return h('div', { class: 'stack' },
+    h('dl', { class: 'summary-bar' },
+      h('div', {}, h('dt', { text: 'Received, last 12 mo' }), h('dd', { class: 'amount', text: fmt(received12) })),
+      h('div', {}, h('dt', { text: 'Average per month' }), h('dd', { class: 'amount', text: fmt(Math.round(received12 / 12)) })),
+      h('div', {}, h('dt', { text: 'Days worked' }), h('dd', { class: 'amount', text: `${daysWorked} of ${span}` }), h('dd', { class: 'tx-sub', text: `${span - daysWorked} days off` }))),
+    h('p', { class: 'small muted', text: 'The 12-month average is what you really earn per month across contracts and gaps. Work days come from each contract’s start and end dates.' }),
+    dataTable([
+      { label: 'Contract', value: (r) => r.c.title },
+      { label: 'Work', value: (r) => (r.c.startDate ? `${r.c.startDate} – ${r.c.endDate || ''}` : ''), show: (r) => (r.c.startDate && r.c.endDate ? `${formatDate(r.c.startDate, { day: 'numeric', month: 'short' })} – ${formatDate(r.c.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}` : '—') },
+      { label: 'Days', num: true, value: (r) => r.days ?? '' },
+      { label: 'Paid (MYR)', num: true, value: (r) => plain(r.paid), show: (r) => (r.paid ? fmt(r.paid) : r.c.status === 'earned' ? `owed ${fmt(r.value)}` : '—') },
+      { label: 'Per day', num: true, value: (r) => (r.perDay ? plain(r.perDay) : ''), show: (r) => (r.perDay ? fmt(r.perDay) : '—') }
+    ], rows, `fintrack-contracts-${today}.csv`, true));
 }

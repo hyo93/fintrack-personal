@@ -49,6 +49,16 @@ test('paid-off, paused and archived items drop out', () => {
   assert.equal(r.total, 1_097_100 - 175_000 - 13_300 - 30_000);
 });
 
+test('future plans and one-offs are not current commitments', () => {
+  const r = monthlyCommitments({
+    ...sheet, today: '2026-11-29',
+    templates: [...sheet.templates,
+      bill('f', 'Baby monthly costs', 'cat-pregnancy-baby-care', 150_000, { freq: 'monthly', interval: 1, startDate: '2027-05-01' }),
+      bill('o', 'Delivery', 'cat-delivery-hospital', 800_000, { freq: 'monthly', interval: 1, startDate: '2027-05-10', count: 1 })]
+  });
+  assert.equal(r.total, 1_097_100);
+});
+
 test('non-monthly bills become monthly equivalents; savings transfers count', () => {
   assert.equal(perMonth(120_000, { freq: 'yearly', interval: 1 }), 10_000);
   assert.equal(perMonth(30_000, { freq: 'every_n_months', interval: 3 }), 10_000);

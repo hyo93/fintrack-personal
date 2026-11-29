@@ -12,6 +12,9 @@ import { projectCashflow, runway } from '../core/forecast.js';
 import { isLoan } from '../core/accounts.js';
 import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES } from '../core/goals.js';
 import { monthlyCommitments } from '../core/commitments.js';
+import { liquidityTier, monthlyBurn, signOffReserve, noIncomeTable, workStatus, trailing12, debtRatios } from '../core/position.js';
+import { periodMonths, cashflowByMonth } from '../core/reports.js';
+import { flagsFor } from '../database/migrations/003-personal-categories.js';
 import { computeHoldings, valueHoldings, heldQuantity, lowestPosition } from '../core/holdings.js';
 import { balanceSheet } from '../core/networth.js';
 import { parseDecimal, formatDecimal, lineValue, share } from '../core/decimal.js';
@@ -71,6 +74,9 @@ export async function saveAccount(repo, form) {
     liquid: form.liquid ?? def.liquid,
     valuationMode: def.mode || 'ledger',
     institution: form.institution?.trim() || '',
+    // A loan can be secured on a property, so the property's equity can be shown (DATABASE_SCHEMA linkedAssetAccountId).
+    // null/'' clears the link; leaving the field out keeps the old one.
+    linkedAssetAccountId: def.loan ? ('linkedAssetAccountId' in form ? form.linkedAssetAccountId || null : prev?.linkedAssetAccountId ?? null) : null,
     notes: form.notes?.trim() || '',
     openingDate: prev?.openingDate || openingDate,
     archived: prev?.archived || false,
@@ -233,7 +239,7 @@ export async function addFxRate(repo, { currency, date, rateToBase, source = '' 
   return repo.put('fxRates', { currency, date, rateToBase: String(rateToBase).trim(), source: source.trim() });
 }
 
-export async function saveCategory(repo, { id, name, kind, parentId = null, essential = false, fixed = false }) {
+export async function saveCategory(repo, { id, name, kind, parentId = null, essential = false, fixed = false, spendingType }) {
   if (!name?.trim()) throw new LedgerError('Enter a name');
   const prev = id ? repo.get('categories', id) : null;
   if (prev?.system) throw new LedgerError('System categories can’t be edited');
@@ -245,7 +251,9 @@ export async function saveCategory(repo, { id, name, kind, parentId = null, esse
   }
   return repo.put('categories', {
     ...(prev || { operating: true, system: false, archived: false }),
-    id, name: name.trim(), kind: prev?.kind || kind, parentId, essential, fixed
+    id, name: name.trim(), kind: prev?.kind || kind, parentId,
+    // The spending type decides the essential/fixed flags the runway and forecast use.
+    ...((prev?.kind || kind) === 'expense' ? { spendingType: spendingType || prev?.spendingType || 'discretionary', ...flagsFor(spendingType || prev?.spendingType || 'discretionary') } : { essential, fixed })
   });
 }
 
@@ -578,7 +586,7 @@ export function forecast(repo, scenario = 'base', { today = todayISO(), months =
 
 export function runwayFor(repo, today = todayISO(), input = forecastInputs(repo, today)) {
   const noIncome = projectCashflow({ ...input, scenario: 'base', months: 60, includeContracts: false });
-  return { ...runway({ availableCash: input.openingCash, essentialMonthly: input.essentialMonthly, noIncome }), input };
+  return { ...runway({ availableCash: input.openingCash, essentialMonthly: input.essentialMonthly, noIncome }), input, noIncome };
 }
 
 export async function saveForecastAssumptions(repo, patch) {
@@ -592,7 +600,7 @@ export function goalsState(repo, today = todayISO(), { sheet = netWorthAt(repo, 
   const { accounts, toBase } = lookups(repo);
   const accountValues = new Map(sheet.items.map((i) => [i.account.id, i.native]));
   const toBaseNow = (m, c) => toBase(m, c, today)?.baseMinor ?? null;
-  const essentialMonthly = em ?? essentialMonthlyFor(repo, today);
+  const essentialMonthly = em ?? burnFor(repo, today).total; // D2: emergency fund sized on monthly burn
   const overview = goalsOverview({
     goals: repo.all('goals'), allocations: repo.all('goalAllocations'), accounts, accountValues, toBase: toBaseNow, today, essentialMonthly
   });
@@ -602,14 +610,18 @@ export function goalsState(repo, today = todayISO(), { sheet = netWorthAt(repo, 
 export async function saveGoal(repo, form) {
   if (!form.name?.trim()) throw new LedgerError('Name the goal');
   if (!GOAL_TYPES[form.type]) throw new LedgerError('Choose a goal type');
+  const costPlan = (form.costPlan || []).filter((i) => i.label?.trim()).map((i) => ({ label: i.label.trim(), amountMinor: i.amountMinor || 0 }));
+  if (costPlan.some((i) => !Number.isSafeInteger(i.amountMinor) || i.amountMinor < 0)) throw new LedgerError('Cost plan amounts must be zero or more');
+  const planTotal = costPlan.reduce((s, i) => s + i.amountMinor, 0);
   const autoEmergency = form.type === 'emergency' && form.targetMonthsOfExpenses && !form.targetMinor;
-  if (!autoEmergency && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount');
+  // A cost plan with amounts still unknown (zero) is allowed: fill them in later.
+  if (!autoEmergency && !costPlan.length && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount, or a cost plan');
   if (form.targetDate && !isValidDate(form.targetDate)) throw new LedgerError('Choose a valid target date');
   if (form.plannedMonthlyMinor != null && form.plannedMonthlyMinor < 0) throw new LedgerError('Monthly plan can’t be negative');
   const prev = form.id ? repo.get('goals', form.id) : null;
   return repo.put('goals', {
     ...(prev || {}), id: form.id, name: form.name.trim(), type: form.type,
-    targetMinor: autoEmergency ? 0 : form.targetMinor, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
+    costPlan, targetMinor: autoEmergency ? 0 : planTotal || form.targetMinor, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
     targetDate: form.targetDate || null, plannedMonthlyMinor: form.plannedMonthlyMinor || 0,
     priority: form.priority ?? prev?.priority ?? repo.all('goals').length + 1, archived: prev?.archived ?? false
   });
@@ -709,7 +721,93 @@ export function commitmentsFor(repo, today = todayISO()) {
   return monthlyCommitments({
     templates: repo.all('recurringTemplates'), loans,
     budgets: repo.all('budgets').filter((b) => b.month === monthOf(today)),
-    goals: repo.all('goals'), accounts, categories,
+    goals: repo.all('goals'), accounts, categories, today,
     toBase: (m, c) => toBase(m, c, today)?.baseMinor ?? null
   });
+}
+
+// Personal position (PERSONALIZATION.md §2): burn, reserve, runway table, work status, 12-month figures, debt ratios.
+export function essentialVariableFor(repo, today = todayISO()) {
+  const month = monthOf(today);
+  const active = repo.all('recurringTemplates').filter((t) => t.active && t.forecastInclude !== false);
+  const projected = new Set(active.map((t) => t.id));
+  // Only bills that already run count as bills; future plans and one-offs don't replace a budget.
+  const current = active.filter((t) => t.schedule?.count !== 1 && !(t.schedule?.startDate > today));
+  const templatedCats = new Set(current.flatMap((t) => (t.transactionTemplate.lines || []).map((l) => l.categoryId)));
+  // Essential day-to-day = essential spending not already a bill or a loan.
+  const hist = monthlyAverage(repo, month, (t, c) => c.essential && !projected.has(t.recurringTemplateId) && !t.contractId && c.id !== 'cat-loan-interest');
+  return hist ?? budgetTotal(repo, month, (c) => c.essential && !templatedCats.has(c.id) && c.id !== 'cat-loan-interest');
+}
+
+export function burnFor(repo, today = todayISO(), commitments = commitmentsFor(repo, today)) {
+  return monthlyBurn({ commitments, essentialVariable: essentialVariableFor(repo, today) });
+}
+
+export function positionFor(repo, today = todayISO()) {
+  const settings = repo.get('settings', 'settings');
+  const { categories, toBase } = lookups(repo);
+  const commitments = commitmentsFor(repo, today);
+  const burn = burnFor(repo, today, commitments);
+  const sheet = netWorthAt(repo, today);
+  const cash = cashPosition(repo, today);
+  const tier = (n) => sheet.items.filter((i) => !i.account.archived && liquidityTier(i.account) === n && i.base != null).reduce((s, i) => s + i.base, 0);
+  const goals = goalsState(repo, today, { sheet, essentialMonthly: burn.total });
+  const baby = goals.rows.find((r) => r.goal.type === 'baby' && !r.goal.archived);
+  const babyToSave = baby && (!baby.goal.targetDate || baby.goal.targetDate >= today) ? baby.remaining : 0;
+  const reserve = signOffReserve({ burn: burn.total, cash: cash.total, minMonths: settings.reserve?.minMonths ?? 3, targetMonths: settings.reserve?.targetMonths ?? 6, babyToSave });
+  const input = forecastInputs(repo, today);
+  const r = runwayFor(repo, today, input);
+  const noIncome = r.noIncome;
+  const months = periodMonths('last_12', today);
+  const t12 = trailing12({ monthsData: cashflowByMonth(repo.all('transactions'), categories, months) });
+  const ratios = debtRatios({ totalOwed: sheet.liabilities, totalAssets: sheet.assets, monthlyInstalments: burn.loans, avgMonthlyIncome: t12.avgMonthlyIncome });
+  return {
+    today, commitments, burn, cash, reserve, runway: r, noIncomeTable: noIncomeTable(noIncome), work: workStatus(repo.all('contracts'), today),
+    tiers: { 1: tier(1), 2: tier(2), 3: tier(3) }, sheet, goals, baby, trailing: t12, ratios, toBase
+  };
+}
+
+export async function saveReserveSettings(repo, { minMonths, targetMonths }) {
+  const min = Math.max(1, Math.min(24, Number(minMonths) || 3));
+  const target = Math.max(min, Math.min(24, Number(targetMonths) || 6));
+  const s = repo.get('settings', 'settings');
+  return repo.put('settings', { ...s, reserve: { minMonths: min, targetMonths: target } });
+}
+
+// A future cost the forecast should know about, without recording a transaction now (e.g. baby costs from May 2027).
+export async function planFutureCost(repo, { name, categoryId, accountId, amountMinor, startDate, monthly = false }) {
+  if (!name?.trim()) throw new LedgerError('Name the cost, e.g. “Baby monthly costs”');
+  if (!repo.get('categories', categoryId)) throw new LedgerError('Choose a category');
+  if (!repo.get('accounts', accountId)) throw new LedgerError('Choose the account it will be paid from');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter an amount');
+  if (!isValidDate(startDate)) throw new LedgerError('Choose when it starts');
+  return saveTemplate(repo, {
+    name, entry: { type: 'expense', accountId, lines: [{ categoryId, amountMinor }], description: name.trim() },
+    schedule: { freq: 'monthly', interval: 1, dayOfMonth: Number(startDate.slice(8, 10)), startDate, ...(monthly ? {} : { count: 1 }) }
+  });
+}
+
+// Property equity: market value minus the loans secured on it (PERSONALIZATION.md §3).
+export function propertyEquity(repo, today = todayISO(), sheet = netWorthAt(repo, today)) {
+  const byId = new Map(sheet.items.map((i) => [i.account.id, i]));
+  return sheet.items.filter((i) => i.account.type === 'property' && !i.account.archived).map((i) => {
+    const loans = sheet.items.filter((l) => l.account.linkedAssetAccountId === i.account.id && !l.account.archived);
+    const owed = loans.reduce((s, l) => s + (l.base || 0), 0);
+    return { property: i.account, value: i.base || 0, loans: loans.map((l) => ({ account: l.account, owed: l.base || 0 })), owed, equity: (i.base || 0) - owed, ltv: i.base > 0 ? owed / i.base : null, latest: byId.get(i.account.id)?.latest };
+  });
+}
+
+// Interest and principal paid on loans this year (AR-4.2 split).
+export function debtPaidThisYear(repo, today = todayISO()) {
+  const year = today.slice(0, 4);
+  let interest = 0;
+  let principal = 0;
+  for (const t of repo.all('transactions')) {
+    if (!isLive(t) || t.type !== 'loan_payment' || !t.date.startsWith(year)) continue;
+    for (const p of t.postings) {
+      if (p.categoryId === 'cat-loan-interest') interest += p.baseAmountMinor;
+      else if (p.accountId && p.accountId === t.entry?.toAccountId) principal += p.baseAmountMinor;
+    }
+  }
+  return { interest, principal };
 }

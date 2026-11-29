@@ -78,6 +78,9 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | 2026-11-29 | 0.7.0 | `npm test` | 150 | 0 | Phase 07 + review/security fixes: TC-19 net worth bridge, cashflow, spending fold, CSV escaping, least-privilege workflow, frame guard |
 | 2026-11-29 | 0.7.0 | Manual, Chrome | 4 | 0 | 3 months of data via forms → net worth bridge −165,000 + 40,000 − 12,009 + 4,000 = −133,009 hand-checked → cashflow columns → spending ranked bars |
 
+| 2026-11-29 | 1.1.0 | `npm test` | 171 | 0 | Personalisation: tiers, burn, reserve, no-income table, work status, trailing-12, ratios, migration 003, cost plan, future costs, property equity, debt paid |
+| 2026-11-29 | 1.1.0 | Manual, Chrome | 8 | 0 | Owner-shaped setup (2 banks, EPF + Fleksibel, 2 properties with linked loans, 4 loans, bills, baby plan, Jan contract) → burn RM 11,412, reserve RM 46,736–80,972, baby RM 2,083/mo, net worth RM 393,471 (locked 93%), May 2027 outflow +RM 1,500 baby costs, equity RM 170k/50k, spending by type |
+
 ### M2 status: ✅ accepted 2026-11-29
 
 | AC | Result | Evidence |

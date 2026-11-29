@@ -87,7 +87,7 @@ test('failed migration writes nothing (AC-2.7)', async () => {
   await assert.rejects(runMigrations({ ...v, migrations: [lossy] }), MigrationError);
   const v2 = await reopen(v);
   assert.equal(canonicalize(v2.repo.exportData()), before);
-  assert.equal(await v2.meta.get('dataVersion'), 2);
+  assert.equal(await v2.meta.get('dataVersion'), 3);
 });
 
 test('migration that throws midway writes nothing', async () => {
@@ -119,7 +119,7 @@ test('successful v1 → v2 migration keeps every record and snapshots first (AC-
   await restoreSnapshot(v2.db, snaps[0].id);
   const v3 = await reopen(v2);
   assert.equal(v3.repo.get('accounts', a.id).liquid, undefined);
-  assert.equal(await v3.meta.get('dataVersion'), 2);
+  assert.equal(await v3.meta.get('dataVersion'), 3);
 });
 
 test('records archived by a migration are not counted as lost', async () => {

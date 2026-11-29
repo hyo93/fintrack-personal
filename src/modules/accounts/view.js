@@ -91,8 +91,10 @@ function renderAccountForm(main, ctx, id) {
   const initialType = prev?.type || ctx.params.query.get('type') || 'bank';
 
   const name = h('input', { class: 'input', value: prev?.name || '', maxlength: 60, autocomplete: 'off', placeholder: 'e.g. Maybank Savings' });
-  const type = select(Object.entries(USER_ACCOUNT_TYPES).map(([k, d]) => [k, d.label]), initialType);
-  const currency = select([...lk.currencies.values()].map((c) => [c.code, `${c.code} · ${c.name}`]), prev?.currency || 'MYR');
+  const types = { ...USER_ACCOUNT_TYPES, ...(prev && !USER_ACCOUNT_TYPES[prev.type] ? { [prev.type]: ACCOUNT_TYPES[prev.type] } : {}) };
+  const type = select(Object.entries(types).map(([k, d]) => [k, d.label]), initialType);
+  // Coins (BTC/ETH) stay hidden unless an account already uses them.
+  const currency = select([...lk.currencies.values()].filter((c) => c.exponent === 2 || c.code === prev?.currency).map((c) => [c.code, `${c.code} · ${c.name}`]), prev?.currency || 'MYR');
   const liquid = h('input', { type: 'checkbox', checked: prev ? prev.liquid : ACCOUNT_TYPES[initialType].liquid });
   const institution = h('input', { class: 'input', value: prev?.institution || '', maxlength: 60, placeholder: 'Bank or provider (optional)' });
   const opening = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00', autocomplete: 'off' });
@@ -108,6 +110,7 @@ function renderAccountForm(main, ctx, id) {
   const payDay = h('input', { class: 'input', type: 'number', min: 1, max: 31, placeholder: 'e.g. 5', value: prevTerms?.paymentDay || '' });
   const method = select(Object.entries(INTEREST_METHODS), prevTerms?.interestMethod || (initialType === 'car_loan' ? 'flat' : 'reducing_balance_daily'));
   const payFrom = accountSelect(lk.accounts, prevTerms?.paymentAccountId || '', { placeholder: 'Paid from (optional)', filter: (a) => a.class === 'asset' && a.valuationMode === 'ledger' });
+  const securedOn = accountSelect(lk.accounts, prev?.linkedAssetAccountId || '', { placeholder: 'Not secured on a property', filter: (a) => a.type === 'property' });
   const principal = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00', value: prevTerms?.principalMinor ? toInputString(prevTerms.principalMinor) : '' });
   const term = h('input', { class: 'input', type: 'number', min: 1, max: 600, placeholder: 'months', value: prevTerms?.termMonths || '' });
   const start = h('input', { class: 'input', type: 'date', value: prevTerms?.startDate || '' });
@@ -120,6 +123,7 @@ function renderAccountForm(main, ctx, id) {
     h('div', { class: 'grid-2' }, field({ label: 'Interest rate (% a year)', input: rate }).el, field({ label: 'Monthly instalment', input: instalment }).el),
     h('div', { class: 'grid-2' }, field({ label: 'Payment day', input: payDay }).el, field({ label: 'Paid from', input: payFrom }).el),
     field({ label: 'Interest method', input: method }).el,
+    field({ label: 'Secured on', input: securedOn, hint: 'Link a mortgage to its property to see the property’s equity.' }).el,
     flatFields);
 
   const sync = () => {
@@ -176,7 +180,8 @@ function renderAccountForm(main, ctx, id) {
       if (loanTerms) validateLoanTerms(loanTerms); // before creating anything
       const account = await saveAccount(repo, {
         id: prev?.id, name: name.value, type: type.value, currency: currency.value, liquid: liquid.checked && !liquidRow.hidden,
-        institution: institution.value, openingMinor: prev ? 0 : parseAmount(opening.value, cur.exponent) || 0, openingDate: openingDate.value
+        institution: institution.value, openingMinor: prev ? 0 : parseAmount(opening.value, cur.exponent) || 0, openingDate: openingDate.value,
+        linkedAssetAccountId: securedOn.value || null
       });
       if (loanTerms) await saveLoanTerms(repo, account.id, loanTerms);
       toast(prev ? 'Account saved' : `${account.name} added`);

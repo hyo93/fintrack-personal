@@ -57,8 +57,10 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
       covered += Math.round(base * ratio);
       perAccount.push({ account: acc, amount: amt, base, short: ratio < 1 });
     }
-    const target = g.type === 'emergency' && g.targetMonthsOfExpenses && !g.targetMinor
-      ? g.targetMonthsOfExpenses * essentialMonthly
+    // A cost plan (baby: check-ups, delivery, equipment…) adds up to the target.
+    const planTotal = (g.costPlan || []).reduce((s, i) => s + (i.amountMinor || 0), 0);
+    const target = planTotal > 0 ? planTotal
+      : g.type === 'emergency' && g.targetMonthsOfExpenses && !g.targetMinor ? g.targetMonthsOfExpenses * essentialMonthly
       : g.targetMinor || 0;
     const remaining = Math.max(0, target - covered);
     const pct = target > 0 ? covered / target : 0;

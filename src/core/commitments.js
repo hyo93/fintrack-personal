@@ -23,7 +23,7 @@ export function perMonth(amount, schedule) {
  inputs: { templates, loans: [{ account, terms, outstanding }], budgets (this month), goals,
            accounts (Map), categories (Map), toBase(minor, currency) -> base | null }
 */
-export function monthlyCommitments({ templates, loans, budgets, goals, accounts, categories, toBase }) {
+export function monthlyCommitments({ templates, loans, budgets, goals, accounts, categories, toBase, today }) {
   const items = [];
   const add = (kind, label, amount, source, note) => { if (amount > 0) items.push({ kind, label, amount, source, note }); };
   const loansByTemplate = new Set();
@@ -31,6 +31,8 @@ export function monthlyCommitments({ templates, loans, budgets, goals, accounts,
 
   for (const t of templates) {
     if (!t.active || t.deleted) continue;
+    // Plans that haven't started yet (baby costs from May 2027) and one-off items aren't a monthly commitment today.
+    if (t.schedule?.count === 1 || (today && t.schedule?.startDate > today)) continue;
     const e = t.transactionTemplate;
     const acc = accounts.get(e.accountId);
     if (!acc) continue;

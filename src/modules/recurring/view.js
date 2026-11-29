@@ -1,11 +1,12 @@
 // Recurring: due items to confirm, upcoming, and templates (D6: never auto-posted).
-import { h, mount, icon } from '../../components/dom.js';
+import { h, mount, icon, field, busy } from '../../components/dom.js';
 import { toast, confirmDialog } from '../../components/feedback.js';
-import { todayISO, formatDate } from '../../core/dates.js';
+import { todayISO, formatDate, addMonths, monthOf } from '../../core/dates.js';
 import { dueItems, FREQUENCIES } from '../../core/recurring.js';
 import { TX_TYPES } from '../../core/ledger.js';
-import { lookups, skipDue, saveTemplate, commitmentsFor } from '../finance.js';
-import { money, emptyState } from '../ui.js';
+import { lookups, skipDue, saveTemplate, commitmentsFor, planFutureCost, LedgerError } from '../finance.js';
+import { money, emptyState, select, accountSelect, categoryOptions } from '../ui.js';
+import { parseAmount, MoneyError } from '../../core/money.js';
 import { COMMITMENT_GROUPS } from '../../core/commitments.js';
 
 const amountOf = (t) => {
@@ -14,6 +15,7 @@ const amountOf = (t) => {
 };
 
 export function renderRecurring(main, ctx) {
+  if (ctx.params.path[0] === 'plan') return renderPlanForm(main, ctx);
   const repo = ctx.repo;
   const lk = lookups(repo);
   const today = todayISO();
@@ -32,7 +34,9 @@ export function renderRecurring(main, ctx) {
     return mount(main, h('div', { class: 'stack' }, commitments, emptyState({
       ic: 'repeat', title: 'No recurring bills yet',
       body: 'Utilities, insurance, allowances, subscriptions, salary. Add one with “Repeat this” on any new transaction, and FinTrack lists each due date here for you to confirm.',
-      action: h('a', { class: 'btn btn-primary', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New recurring item')
+      action: h('div', { class: 'btn-row' },
+        h('a', { class: 'btn btn-primary', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New recurring item'),
+        h('a', { class: 'btn btn-secondary', href: '#/recurring/plan' }, icon('plus'), 'Plan future cost'))
     })));
   }
 
@@ -76,7 +80,8 @@ export function renderRecurring(main, ctx) {
     h('section', { class: 'stack-sm' }, h('div', { class: 'group-head' }, h('h2', { text: 'Due now' }), due.length > 0 && h('span', { class: 'badge badge-warn', text: String(due.length) })), dueList),
     h('section', { class: 'stack-sm' }, h('div', { class: 'group-head' }, h('h2', { text: 'Next 30 days' })), upList),
     h('section', { class: 'stack-sm' },
-      h('div', { class: 'group-head' }, h('h2', { text: 'All recurring' }), h('a', { class: 'btn btn-text', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New')),
+      h('div', { class: 'group-head' }, h('h2', { text: 'All recurring' }),
+        h('div', { class: 'btn-row' }, h('a', { class: 'btn btn-text', href: '#/recurring/plan' }, icon('plus'), 'Plan future cost'), h('a', { class: 'btn btn-text', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New'))),
       h('ul', { class: 'list' }, templates.map(templateRow)))));
 }
 
@@ -101,4 +106,41 @@ function commitmentsCard(repo, lk) {
         return h('li', {}, href ? h('a', { href }, label, h('span', { class: 'amount', text: fmt(i.amount) })) : h('span', { class: 'commit-row' }, label, h('span', { class: 'amount', text: fmt(i.amount) })));
       })))),
     h('p', { class: 'field-hint', text: 'Budgets show what you plan to spend; bills already listed aren’t counted again in budgets. Non-monthly bills are shown as a monthly equivalent.' }));
+}
+
+// Costs that start later (baby monthly costs from May 2027, delivery) go into the forecast only.
+function renderPlanForm(main, ctx) {
+  const repo = ctx.repo;
+  const lk = lookups(repo);
+  ctx.setTitle('Plan a future cost');
+  const name = h('input', { class: 'input', maxlength: 60, placeholder: 'e.g. Baby monthly costs' });
+  const cat = select(categoryOptions(lk.categories, 'expense', 'cat-pregnancy-baby-care'), 'cat-pregnancy-baby-care', { 'aria-label': 'Category' });
+  const acc = accountSelect(lk.accounts, [...lk.accounts.values()].find((a) => a.liquid && !a.archived)?.id || '', { filter: (a) => a.class === 'asset' || a.type === 'credit_card' });
+  const amount = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00' });
+  // Default: the baby's due month if there's a Baby Fund with a date, else the 1st of next month.
+  const due = repo.all('goals').find((g) => g.type === 'baby' && g.targetDate && !g.archived)?.targetDate;
+  const start = h('input', { class: 'input', type: 'date', value: due ? `${due.slice(0, 7)}-01` : `${addMonths(monthOf(todayISO()), 1)}-01` });
+  const monthly = h('input', { type: 'checkbox', checked: true });
+  const err = h('div', { class: 'form-error', role: 'alert' });
+  const save = h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Add to forecast' });
+  const form = h('form', { class: 'tx-form', novalidate: true },
+    h('p', { class: 'muted small', text: 'Nothing is recorded now. The cost appears in the forecast and runway from its start date, and is due to confirm under Recurring when it arrives.' }),
+    field({ label: 'Name', input: name }).el,
+    h('div', { class: 'grid-2' }, field({ label: 'Amount', input: amount }).el, field({ label: 'Starts on', input: start }).el),
+    h('label', { class: 'check' }, monthly, h('span', { text: 'Every month from then on (untick for a one-off cost)' })),
+    field({ label: 'Category', input: cat }).el,
+    field({ label: 'Paid from', input: acc }).el,
+    err, h('div', { class: 'form-actions' }, save));
+  form.onsubmit = busy(save, async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    try {
+      await planFutureCost(repo, { name: name.value, categoryId: cat.value, accountId: acc.value, amountMinor: parseAmount(amount.value), startDate: start.value, monthly: monthly.checked });
+      ctx.navigate('#/recurring');
+    } catch (ex) {
+      if (ex instanceof LedgerError || ex instanceof MoneyError) err.textContent = ex.message; else throw ex;
+    }
+  });
+  mount(main, form);
+  name.focus();
 }

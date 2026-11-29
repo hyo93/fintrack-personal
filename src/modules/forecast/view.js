@@ -4,7 +4,7 @@ import { toast } from '../../components/feedback.js';
 import { formatMonth, formatDate, addMonths, monthOf } from '../../core/dates.js';
 import { SCENARIOS, projectCashflow } from '../../core/forecast.js';
 import { lineChart } from '../../components/chart.js';
-import { lookups, forecastInputs, runwayFor, saveForecastAssumptions } from '../finance.js';
+import { lookups, forecastInputs, runwayFor, saveForecastAssumptions, positionFor, saveReserveSettings } from '../finance.js';
 import { money, segmented, emptyState } from '../ui.js';
 
 const KINDS = [['contract', 'Contracts'], ['income', 'Other income'], ['fixed', 'Bills & fixed'], ['loan', 'Loans'], ['card', 'Cards'], ['variable', 'Day-to-day']];
@@ -72,6 +72,7 @@ export function renderForecast(main, ctx) {
         : `Cash today ${fmt(r.input.openingCash)} covers all bills, loans and day-to-day spending until about ${formatMonth(addMonths(monthOf(input.today), Math.floor(r.obligations + (1 - r.firstMonthFraction))))}.` }),
       r.simple != null && h('p', { class: 'small muted', text: `Essentials only (${fmt(r.input.essentialMonthly)}/month${r.input.essentialSource === 'budget' ? ', from your budget' : ''}): ${r.simple.toFixed(1)} months.` }),
       r.input.essentialSource === 'none' && h('p', { class: 'small tone-warning', text: 'Mark essential categories and record a month of spending (or set a budget) for a sharper estimate.' })),
+    noIncomeSection(ctx, lk, fmt),
     segmented(Object.entries(SCENARIOS), scenario, (s) => ctx.navigate(`#/forecast?s=${s}`), 'Scenario'),
     h('p', { class: 'small muted', text: {
       base: 'Base: confirmed and earned contracts on their expected dates. Expected contracts are left out.',
@@ -90,6 +91,27 @@ export function renderForecast(main, ctx) {
       ? 'Day-to-day spending uses this month’s budget until you have a full month of history.'
       : 'Day-to-day spending is zero until you record a month of spending or set a budget.' }),
     assumptionsPanel(ctx, input.assumptions)));
+}
+
+// "What happens if I have no income for 3, 6 or 12 months?" and the sign-off reserve (D2).
+function noIncomeSection(ctx, lk, fmt) {
+  const p = positionFor(ctx.repo);
+  const rs = p.reserve;
+  const minIn = h('input', { class: 'input', type: 'number', min: 1, max: 24, value: rs.minMonths, 'aria-label': 'Minimum months' });
+  const tgtIn = h('input', { class: 'input', type: 'number', min: 1, max: 24, value: rs.targetMonths, 'aria-label': 'Comfortable months' });
+  const save = async () => { await saveReserveSettings(ctx.repo, { minMonths: minIn.value, targetMonths: tgtIn.value }); toast('Reserve updated'); ctx.rerender(); };
+  minIn.addEventListener('change', save);
+  tgtIn.addEventListener('change', save);
+  return h('section', { class: 'card stack-sm' },
+    h('h2', { text: 'With no contract income' }),
+    h('dl', { class: 'summary-bar' }, p.noIncomeTable.map((r) => h('div', {},
+      h('dt', { text: `After ${r.months} months` }),
+      h('dd', { class: `amount ${r.cash < 0 ? 'tone-negative' : ''}`, text: r.cash == null ? '—' : fmt(r.cash) }),
+      h('dd', { class: 'tx-sub', text: r.endMonth ? `end of ${formatMonth(r.endMonth, 'short')}` : '' })))),
+    h('p', { class: 'small muted', text: `Starting from ${fmt(p.cash.total)} cash, paying every bill, loan and day-to-day cost. Monthly burn ${fmt(p.burn.total)} = loans ${fmt(p.burn.loans)} + bills ${fmt(p.burn.bills)} + essential day-to-day ${fmt(p.burn.essentialVariable)}.` }),
+    h('details', { class: 'more' }, h('summary', { text: `Sign-off reserve: ${rs.minMonths}–${rs.targetMonths} months (${fmt(rs.minimum)}–${fmt(rs.target)})` }),
+      h('div', { class: 'grid-2' }, field({ label: 'Minimum months before signing off', input: minIn }).el, field({ label: 'Comfortable months', input: tgtIn }).el),
+      h('p', { class: 'field-hint', text: 'The emergency fund goal uses the comfortable number. Baby costs still to save are added on top.' })));
 }
 
 function assumptionsPanel(ctx, a) {

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-11-29 — Personalisation (PERSONALIZATION.md, D1–D6)
+
+### Added
+- Home rebuilt as a command centre: work status (onboard / on leave / next contract), runway with cash available and monthly burn, sign-off reserve (3–6 months of burn + baby costs still to save), baby countdown, commitments with debt-service ratio, net worth split into cash / sellable / locked.
+- Monthly burn = loan instalments + fixed bills + essential day-to-day.
+- Forecast: "with no contract income" after 3 / 6 / 12 months; editable reserve months.
+- Baby Fund cost plan (check-ups, delivery, confinement, equipment, first months); plan future costs (e.g. baby costs from May 2027) that reach the forecast without recording a transaction.
+- Loans can be secured on a property: equity and loan-to-value on Wealth.
+- Reports: spending by type, new Contracts report (12-month average income, days worked vs off), liquidity tiers and currency exposure, net worth vs spendable cash, debt ratios and principal/interest paid this year.
+- EPF Akaun Fleksibel account type (accessible, not in runway). Data migration 003: five spending types, owner's categories, reserve settings.
+
+### Fixed (code review)
+- Mortgages can be unlinked from a property; goal form keeps the target field when not using a cost plan; sub-categories of a different type stay visible; migration keeps flags the user had edited on defaults; 12-month average divides by months recorded; spending by type uses each category's own type; days worked include the current contract and merge overlaps; budgets aren't dropped because of future plans; no hard-coded dates; cost plans can start with unknown (zero) amounts.
+
+### Changed
+- Emergency fund target sized on monthly burn, not essentials only. Savings rate on Home is 12-month. Crypto wallet type and BTC/ETH currencies hidden. Future-dated and one-off plans no longer count as current commitments.
+
+
 ## [0.9.0] — 2026-11-29
 
 ### Fixed

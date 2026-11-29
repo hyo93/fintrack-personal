@@ -8,8 +8,10 @@ import { formatDecimal, parseDecimal, lineValue } from '../../core/decimal.js';
 import { computeHoldings } from '../../core/holdings.js';
 import { isLive } from '../../core/ledger.js';
 import {
-  lookups, netWorthAt, holdingRows, addValuation, addPrice, saveInstrument, saveTrade, ASSET_CLASSES, LedgerError
+  lookups, netWorthAt, holdingRows, addValuation, addPrice, saveInstrument, saveTrade, ASSET_CLASSES, LedgerError,
+  propertyEquity
 } from '../finance.js';
+import { liquidityTier } from '../../core/position.js';
 import { money, select, accountSelect, emptyState, segmented } from '../ui.js';
 
 const pct = (part, whole) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : '—');
@@ -78,9 +80,28 @@ export function renderWealth(main, ctx) {
     (stale.length > 0 || staleHoldings.length > 0) && h('div', { class: 'alert alert-warning' }, icon('alert'),
       h('p', { class: 'grow', text: `Some values are out of date: ${[...stale.map((i) => i.account.name), ...staleHoldings.map((r) => r.instrument.symbol)].join(', ')}.` }),
       h('a', { class: 'btn btn-text', href: '#/wealth/update', text: 'Update' })),
+    propertySection(repo, lk, fmt, sheet),
     groupSection('asset', 'What you own', sheet.assets),
     groupSection('liability', 'What you owe', sheet.liabilities),
     h('p', { class: 'small muted', text: 'Price and statement updates change net worth but never count as income. Savings goals are a view of these accounts, not extra money.' })));
+}
+
+// How much of net worth is property, and how much of each property you actually own.
+function propertySection(repo, lk, fmt, sheet) {
+  const rows = propertyEquity(repo, todayISO(), sheet);
+  if (!rows.length) return null;
+  const cash = sheet.items.filter((i) => liquidityTier(i.account) === 1 && i.base != null).reduce((s, i) => s + i.base, 0);
+  const liquidShare = sheet.assets ? cash / sheet.assets : 0;
+  const propShare = sheet.assets ? rows.reduce((s, r) => s + r.value, 0) / sheet.assets : 0;
+  return h('section', { class: 'stack-sm' },
+    h('div', { class: 'group-head' }, h('h2', { text: 'Property' }),
+      h('span', { class: 'tx-sub', text: `${Math.round(propShare * 100)}% of what you own · cash ${Math.round(liquidShare * 100)}%` })),
+    h('ul', { class: 'list' }, rows.map((r) => h('li', {},
+      h('a', { class: 'list-item', href: `#/accounts/${r.property.id}` },
+        h('div', { class: 'grow' },
+          h('div', { class: 'tx-title', text: r.property.name }),
+          h('div', { class: 'tx-sub', text: r.loans.length ? `Value ${fmt(r.value)} − ${r.loans.map((l) => l.account.name).join(', ')} ${fmt(r.owed)}${r.ltv != null ? ` · loan ${Math.round(r.ltv * 100)}% of value` : ''}` : `Value ${fmt(r.value)} · link its mortgage under Accounts → loan → Edit` })),
+        h('div', { class: 'align-end' }, h('div', { class: `amount ${r.equity < 0 ? 'tone-negative' : ''}`, text: fmt(r.equity) }), h('div', { class: 'tx-sub', text: 'equity' })))))));
 }
 
 // ------------------------------------------------------------------ monthly update screen

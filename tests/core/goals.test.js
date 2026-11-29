@@ -69,6 +69,13 @@ test('recent pace is used when there is no plan', () => {
   assert.equal(o.rows[0].estCompletion, '2027-02');
 });
 
+test('a cost plan adds up to the target', () => {
+  const values = new Map([['bank', 10_000_000]]);
+  const plan = [{ label: 'Delivery', amountMinor: 800_000 }, { label: 'Equipment', amountMinor: 300_000 }, { label: 'Unknown yet', amountMinor: 0 }];
+  const o = goalsOverview({ goals: [{ id: 'b', type: 'baby', costPlan: plan, targetMinor: 1 }], allocations: [], accounts, accountValues: values, toBase, today });
+  assert.equal(o.rows[0].target, 1_100_000);
+});
+
 test('emergency auto target and months covered; non-liquid warning', () => {
   const values = new Map([['bank', 5_000_000], ['fd', 5_000_000]]);
   const allocations = [alloc('e', 'bank', 3_000_000), alloc('e', 'fd', 1_500_000)];
