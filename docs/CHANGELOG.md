@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-11-29 — Phase 04: assets, investments & liabilities
+
+### Added
+- Account types: brokerage and crypto (holdings), EPF, property, other assets (statement valuations), housing/car/personal loans and other debts.
+- Net worth (Wealth page): assets vs liabilities by group, out-of-date value warnings, missing FX warnings.
+- Monthly "Update values" screen for statements and prices.
+- Investments: instruments, buy/sell trades with fees, weighted average cost, unrealised and realised P/L, dividends YTD; oversell guard.
+- Loans: terms (rate, instalment, payment day, method), interest pre-fill (daily/monthly reducing, flat Rule of 78), payoff month and interest remaining; "Pay debt" splits principal and interest.
+- Data migration 002 (account valuation modes). `tools/sync-sw.py` keeps the offline file list in sync.
+
+### Fixed (code review)
+- Holdings can never go negative: backdated sells and deleting/voiding a buy are checked across the whole trade history. Old statements entered after an opening value no longer double count. Loan account and terms are validated before saving; loan amounts use the currency’s decimals; flat-rate interest stops after the term; a loan can’t pay itself; all-interest payments still name the loan.
+
+
 ## [0.3.0] — 2026-11-29 — Phase 03: core financial management
 
 ### Added

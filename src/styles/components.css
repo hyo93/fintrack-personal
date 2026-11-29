@@ -347,3 +347,13 @@ details.card[open] { padding-bottom: var(--s4); }
 .steps-list { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--s2); color: var(--text-2); }
 .footnote { display: flex; align-items: center; gap: var(--s1); justify-content: center; padding-top: var(--s3); }
 .footnote .icon { width: 14px; height: 14px; }
+
+/* ---------- Phase 04 ---------- */
+.nw-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--surface-2); gap: 2px; }
+.nw-bar span { flex-basis: 0; min-width: 0; }
+.nw-assets { background: var(--accent); }
+.nw-liab { background: var(--warning); }
+.loan-box legend, fieldset.card legend { font-size: var(--fs-sm); font-weight: 600; padding: 0 var(--s1); }
+fieldset.card { margin: 0; }
+.list-item.holding { min-height: 64px; }
+[hidden] { display: none !important; }

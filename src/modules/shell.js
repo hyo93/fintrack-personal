@@ -11,6 +11,7 @@ export const PRIMARY = [
 
 export const SECONDARY = [
   ['accounts', 'Accounts', 'wallet'],
+  ['investments', 'Investments', 'trending'],
   ['budget', 'Budget', 'chart'],
   ['recurring', 'Recurring', 'repeat'],
   ['contracts', 'Contracts', 'briefcase'],

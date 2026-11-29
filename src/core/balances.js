@@ -7,7 +7,8 @@ export function accountBalances(transactions, { asOf } = {}) {
   for (const tx of transactions) {
     if (!isLive(tx) || (asOf && tx.date > asOf)) continue;
     for (const p of tx.postings) {
-      if (p.accountId) out.set(p.accountId, (out.get(p.accountId) || 0) + p.amountMinor);
+      // The securities sub-ledger is valued by holdings, not counted as cash.
+      if (p.accountId && p.subLedger !== 'securities') out.set(p.accountId, (out.get(p.accountId) || 0) + p.amountMinor);
     }
   }
   return out;
@@ -25,7 +26,7 @@ export function registerRows(transactions, accountId) {
     .filter((tx) => isLive(tx) && tx.postings.some((p) => p.accountId === accountId))
     .sort(byDateThenCreated)
     .map((tx) => {
-      const amount = tx.postings.filter((p) => p.accountId === accountId).reduce((s, p) => s + p.amountMinor, 0);
+      const amount = tx.postings.filter((p) => p.accountId === accountId && p.subLedger !== 'securities').reduce((s, p) => s + p.amountMinor, 0);
       running += amount;
       return { tx, amount, balance: running };
     });

@@ -90,6 +90,8 @@ Per (account, instrument) the app tracks `qty` and `costBaseMinor` (total cost i
 | AR-5.14 | Selling more than held → validation error. Short positions are not supported. |
 | AR-5.15 | Missing price → value at cost with a "stale price" warning (AR-1.1). A price older than 31 days is also flagged stale. |
 
+**Implementation decision (Phase 04, 2026-11-29):** trades are `trade` transactions whose entry carries side, quantity, price and fees; the separate `trades` store is not used. Cash moves against the account's `securities` sub-ledger (no category posting). **Realised P/L (AR-5.8) is computed from the trade sequence at read time and is not posted to the ledger.** It stays non-operating (AR-5.9), and editing an earlier trade can't leave stale gain postings behind. **Revaluation transactions (AR-5.5) are not generated:** valuation-mode values come from AR-5.2 directly.
+
 **Implementation note on AR-5.7:** each `brokerage`/`crypto_wallet` account has two internal sub-ledgers: `cash` and `securitiesAtCost`. Postings carry a `subLedger` tag. Account value = cash + market value of holdings. Securities at cost is only used to make the ledger balance and to compute realised gains.
 
 ## 6. Offshore contract income

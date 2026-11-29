@@ -2,7 +2,7 @@
 import { h, icon } from '../components/dom.js';
 import { formatAmount } from '../core/money.js';
 import { addMonths, formatMonth } from '../core/dates.js';
-import { TX_TYPES } from '../core/ledger.js';
+import { TX_TYPES, SYSTEM_CATEGORY } from '../core/ledger.js';
 
 export function money(minor, code, currencies, opts = {}) {
   const c = currencies.get(code) || { exponent: 2, symbol: code };
@@ -63,7 +63,8 @@ export function progress(ratio, status) {
 }
 
 // How a transaction reads in lists: title, subtitle, signed amount in the main account's currency, tone.
-export function describeTx(tx, { accounts, categories }) {
+export function describeTx(tx, lk) {
+  const { accounts, categories } = lk;
   const accName = (id) => accounts.get(id)?.name || 'Deleted account';
   const catName = (id) => categories.get(id)?.name || 'Uncategorised';
   const accP = tx.postings.filter((p) => p.accountId);
@@ -88,12 +89,23 @@ export function describeTx(tx, { accounts, categories }) {
       break;
     }
     case 'transfer':
-    case 'card_payment': {
+    case 'card_payment':
+    case 'loan_payment': {
       const from = accP.find((p) => p.amountMinor < 0);
-      const to = accP.find((p) => p.amountMinor > 0);
+      // An all-interest loan payment has no posting on the loan itself; the entry still names it.
+      const to = accP.find((p) => p.amountMinor > 0) || (e.toAccountId ? { accountId: e.toAccountId } : undefined);
       title ||= `${accName(from?.accountId)} → ${accName(to?.accountId)}`;
-      subtitle = tx.description ? `${TX_TYPES[tx.type]} · ${accName(from?.accountId)} → ${accName(to?.accountId)}` : TX_TYPES[tx.type];
+      const interest = catP.find((p) => p.categoryId === SYSTEM_CATEGORY.interest);
+      subtitle = [TX_TYPES[tx.type], tx.description ? `${accName(from?.accountId)} → ${accName(to?.accountId)}` : null,
+        interest ? `interest ${money(interest.baseAmountMinor, 'MYR', lk.currencies)}` : null].filter(Boolean).join(' · ');
       amount = Math.abs(from?.amountMinor || 0);
+      tone = 'transfer';
+      break;
+    }
+    case 'trade': {
+      const cash = accP.find((p) => p.subLedger !== 'securities');
+      subtitle = `Investment · ${accName(cash?.accountId)}`;
+      amount = cash?.amountMinor || 0;
       tone = 'transfer';
       break;
     }

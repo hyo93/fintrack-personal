@@ -14,14 +14,16 @@ import { renderAccounts } from './modules/accounts/view.js';
 import { renderBudget } from './modules/budget/view.js';
 import { renderRecurring } from './modules/recurring/view.js';
 import { renderCategories, renderFx } from './modules/settings/reference.js';
+import { renderWealth, renderInvestments } from './modules/wealth/view.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.4.0';
 
 const ROUTES = {
   home: renderHome,
   transactions: renderTransactions,
   forecast: placeholder('Forecast', 'forecast', 5, '12-month cashflow projection and emergency runway.'),
-  wealth: placeholder('Wealth', 'wealth', 4, 'Net worth, investments, EPF, property and loans.'),
+  wealth: renderWealth,
+  investments: renderInvestments,
   more: renderMore,
   accounts: renderAccounts,
   budget: renderBudget,

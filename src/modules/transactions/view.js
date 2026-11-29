@@ -8,8 +8,9 @@ import { TX_TYPES } from '../../core/ledger.js';
 import { FREQUENCIES } from '../../core/recurring.js';
 import {
   lookups, prepareTransaction, duplicatesFor, saveTransaction, deleteTransaction, undeleteTransaction,
-  setVoid, saveTemplate, LedgerError
+  setVoid, saveTemplate, suggestLoanInterest, LedgerError
 } from '../finance.js';
+import { isLoan } from '../../core/accounts.js';
 import { money, monthNav, select, accountSelect, categoryOptions, emptyState, segmented, txRow, describeTx } from '../ui.js';
 
 export function renderTransactions(main, ctx) {
@@ -89,7 +90,8 @@ function renderList(main, ctx) {
 
 // ---------------------------------------------------------------- form
 
-const ENTRY_TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer'], ['card_payment', 'Card payment']];
+const ENTRY_TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer'], ['debt', 'Pay debt']];
+const isDebtType = (t) => t === 'card_payment' || t === 'loan_payment';
 const LAST_ACCOUNT_KEY = 'fintrack.lastAccount';
 const COMMON_CATEGORIES = {
   expense: ['cat-groceries', 'cat-food-dining', 'cat-transport', 'cat-utilities', 'cat-housing', 'cat-baby-children', 'cat-medical', 'cat-personal'],
@@ -117,10 +119,12 @@ function renderForm(main, ctx, id) {
   const template = q.get('template') ? repo.get('recurringTemplates', q.get('template')) : null;
   const base = existing?.entry || template?.transactionTemplate || {};
   const state = {
-    type: base.type || q.get('type') || 'expense',
+    type: base.type || (q.get('type') === 'debt' ? 'card_payment' : q.get('type')) || 'expense',
     date: existing?.date || q.get('due') || todayISO(),
     accountId: (existing && base.accountId) || [base.accountId, q.get('account'), lastAccount()].find(usable) || [...lk.accounts.values()].find((a) => !a.archived)?.id,
-    toAccountId: base.toAccountId || '',
+    toAccountId: base.toAccountId || q.get('to') || '',
+    interest: base.interestMinor ?? null,
+    interestTouched: base.interestMinor != null && Boolean(existing),
     amount: base.amountMinor != null ? Math.abs(base.amountMinor) : null,
     toAmount: base.toAmountMinor ?? null,
     lines: (base.lines || []).map((l) => ({ ...l })),
@@ -136,7 +140,7 @@ function renderForm(main, ctx, id) {
   if (!state.split && state.amount == null) state.amount = state.lines[0]?.amountMinor ?? null;
   const clientRequestId = globalThis.crypto.randomUUID(); // AR-9.1: one id per form opening
   function usable(accId) { return accId && lk.accounts.has(accId) && !lk.accounts.get(accId).archived; }
-  const editable = !existing || ['expense', 'income', 'refund', 'transfer', 'card_payment'].includes(existing.type);
+  const editable = !existing || ['expense', 'income', 'refund', 'transfer', 'card_payment', 'loan_payment'].includes(existing.type);
   const returnTo = q.get('return') || null;
 
   ctx.setTitle(existing ? 'Edit transaction' : template ? `Confirm: ${template.name}` : 'New transaction');
@@ -151,12 +155,14 @@ function renderForm(main, ctx, id) {
 
   function draw() {
     const t = state.type;
-    const isTransfer = t === 'transfer' || t === 'card_payment';
+    const isTransfer = t === 'transfer' || isDebtType(t);
+    const debt = isDebtType(t);
     const catKind = t === 'income' ? 'income' : 'expense';
     const parts = [];
 
     if (!existing || existing.type !== 'refund') {
-      parts.push(segmented(ENTRY_TYPES, t === 'refund' ? 'expense' : t, (v) => {
+      parts.push(segmented(ENTRY_TYPES, t === 'refund' ? 'expense' : debt ? 'debt' : t, (v) => {
+        if (v === 'debt') v = isLoan(lk.accounts.get(state.toAccountId)) ? 'loan_payment' : 'card_payment';
         const kind = v === 'income' ? 'income' : 'expense';
         // An expense category must not survive a switch to Income (and vice versa).
         for (const l of state.lines) if (l.categoryId && lk.categories.get(l.categoryId)?.kind !== kind) l.categoryId = '';
@@ -203,11 +209,31 @@ function renderForm(main, ctx, id) {
 
     if (isTransfer) {
       const to = accountSelect(lk.accounts, state.toAccountId, {
-        placeholder: t === 'card_payment' ? 'Choose credit card' : 'Choose account',
-        filter: (a) => a.id !== state.accountId && (t !== 'card_payment' || a.type === 'credit_card')
+        placeholder: debt ? 'Choose card or loan' : 'Choose account',
+        filter: (a) => a.id !== state.accountId && (!debt || a.type === 'credit_card' || isLoan(a))
       });
-      to.addEventListener('change', () => { state.toAccountId = to.value; draw(); });
-      parts.push(field({ label: t === 'card_payment' ? 'Card' : 'To', input: to }).el);
+      to.addEventListener('change', () => {
+        state.toAccountId = to.value;
+        if (debt) state.type = isLoan(lk.accounts.get(to.value)) ? 'loan_payment' : 'card_payment';
+        state.interestTouched = false;
+        draw();
+      });
+      parts.push(field({ label: debt ? 'Pay off' : 'To', input: to }).el);
+
+      // Loan: split principal and interest (AR-4.2). Pre-filled estimate; the statement wins.
+      if (state.type === 'loan_payment' && state.toAccountId) {
+        if (!state.interestTouched) state.interest = suggestLoanInterest(repo, state.toAccountId, state.date);
+        const e = exp(state.accountId);
+        const int = h('input', { class: 'input', inputmode: 'decimal', value: state.interest != null ? toInputString(state.interest, e) : '' });
+        int.addEventListener('change', () => readAmount(int.value, (v) => { state.interest = v ?? 0; state.interestTouched = true; draw(); }, e));
+        const principal = state.amount != null ? state.amount - (state.interest || 0) : null;
+        parts.push(field({
+          label: 'Of which interest', input: int,
+          hint: principal != null && principal >= 0
+            ? `${money(principal, curOf(state.accountId), lk.currencies)} reduces the loan. Only the interest counts as spending. Check against your bank statement.`
+            : 'Estimated from the loan terms. Check against your bank statement.'
+        }).el);
+      }
 
       if (state.toAccountId && curOf(state.toAccountId) !== curOf(state.accountId)) {
         const toAmt = h('input', { class: 'input', inputmode: 'decimal', value: state.toAmount != null ? toInputString(state.toAmount, exp(state.toAccountId)) : '' });
@@ -350,7 +376,7 @@ function renderForm(main, ctx, id) {
   }
 
   function entry() {
-    const isTransfer = state.type === 'transfer' || state.type === 'card_payment';
+    const isTransfer = state.type === 'transfer' || isDebtType(state.type);
     const lines = state.split ? state.lines.filter((l) => l.categoryId || l.amountMinor) : [{ ...state.lines[0], amountMinor: state.amount }];
     return {
       id: existing?.id,
@@ -361,7 +387,7 @@ function renderForm(main, ctx, id) {
       notes: state.notes,
       clientRequestId,
       ...(isTransfer
-        ? { toAccountId: state.toAccountId, amountMinor: state.amount, toAmountMinor: state.toAmount }
+        ? { toAccountId: state.toAccountId, amountMinor: state.amount, toAmountMinor: state.toAmount, ...(state.type === 'loan_payment' ? { interestMinor: state.interest || 0 } : {}) }
         : { lines }),
       ...(template ? { recurringTemplateId: template.id, recurringDueDate: q.get('due') } : {})
     };
@@ -412,13 +438,13 @@ function renderForm(main, ctx, id) {
   }
 
   async function toggleVoid() {
-    await setVoid(repo, existing.id, existing.status !== 'void');
+    try { await setVoid(repo, existing.id, existing.status !== 'void'); } catch (e) { return toast(e.message, { type: 'error', timeout: 8000 }); }
     toast(existing.status === 'void' ? 'Transaction restored' : 'Transaction voided. It no longer counts in balances.');
     ctx.navigate(`#/transactions?month=${monthOf(existing.date)}`);
   }
 
   async function remove() {
-    await deleteTransaction(repo, existing.id);
+    try { await deleteTransaction(repo, existing.id); } catch (e) { return toast(e.message, { type: 'error', timeout: 8000 }); }
     toast('Transaction deleted', { timeout: 8000, action: { label: 'Undo', fn: async () => { await undeleteTransaction(repo, existing.id); ctx.rerender(); } } });
     ctx.navigate(returnTo ? `#/${returnTo}` : `#/transactions?month=${monthOf(existing.date)}`);
   }
@@ -436,10 +462,10 @@ function renderReadOnly(main, ctx, tx, lk) {
       h('h2', { text: d.title }),
       h('p', { class: 'muted small', text: `${d.subtitle} · ${formatDate(tx.date)}` }),
       h('p', { class: 'amount amount-lg', text: money(d.amount, d.currency, lk.currencies) }),
-      h('p', { class: 'small muted', text: tx.type === 'opening' ? 'To change an opening balance, delete it and reconcile the account instead.' : 'Created by reconciling the account.' })),
+      h('p', { class: 'small muted', text: tx.type === 'opening' ? 'To change an opening balance, delete it and reconcile the account instead.' : tx.type === 'trade' ? 'To correct a trade, delete it and record it again under Investments.' : 'Created by reconciling the account.' })),
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn btn-secondary btn-danger-text', type: 'button', onClick: async () => {
-        await deleteTransaction(ctx.repo, tx.id);
+        try { await deleteTransaction(ctx.repo, tx.id); } catch (e) { return toast(e.message, { type: 'error', timeout: 8000 }); }
         toast('Deleted', { timeout: 8000, action: { label: 'Undo', fn: async () => { await undeleteTransaction(ctx.repo, tx.id); ctx.rerender(); } } });
         ctx.navigate('#/transactions');
       } }, icon('trash'), 'Delete'))));

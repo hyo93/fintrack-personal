@@ -83,18 +83,18 @@ test('failed migration writes nothing (AC-2.7)', async () => {
   const v = await freshVault();
   await v.repo.put('accounts', { name: 'Keep me', type: 'bank', currency: 'MYR' });
   const before = canonicalize(v.repo.exportData());
-  const lossy = { version: 2, up: (d) => ({ ...d, accounts: [] }) };
+  const lossy = { version: 99, up: (d) => ({ ...d, accounts: [] }) };
   await assert.rejects(runMigrations({ ...v, migrations: [lossy] }), MigrationError);
   const v2 = await reopen(v);
   assert.equal(canonicalize(v2.repo.exportData()), before);
-  assert.equal(await v2.meta.get('dataVersion'), 1);
+  assert.equal(await v2.meta.get('dataVersion'), 2);
 });
 
 test('migration that throws midway writes nothing', async () => {
   const v = await freshVault();
   await v.repo.put('accounts', { name: 'Keep me', type: 'bank', currency: 'MYR' });
   const before = canonicalize(v.repo.exportData());
-  const boom = { version: 2, up: () => { throw new Error('bug'); } };
+  const boom = { version: 99, up: () => { throw new Error('bug'); } };
   await assert.rejects(runMigrations({ ...v, migrations: [boom] }), /bug/);
   const v2 = await reopen(v);
   assert.equal(canonicalize(v2.repo.exportData()), before);
@@ -104,14 +104,14 @@ test('successful v1 → v2 migration keeps every record and snapshots first (AC-
   const v = await freshVault();
   const a = await v.repo.put('accounts', { name: 'Maybank', type: 'bank', currency: 'MYR' });
   const v2migration = {
-    version: 2,
+    version: 99,
     up: (d) => ({ ...d, accounts: d.accounts.map((x) => ({ ...x, liquid: x.type === 'bank' })) })
   };
   const res = await runMigrations({ ...v, migrations: [v2migration] });
-  assert.deepEqual(res.ran, [2]);
+  assert.deepEqual(res.ran, [99]);
   const v2 = await reopen(v);
   assert.equal(v2.repo.get('accounts', a.id).liquid, true);
-  assert.equal(await v2.meta.get('dataVersion'), 2);
+  assert.equal(await v2.meta.get('dataVersion'), 99);
 
   const snaps = await listSnapshots(v2.db);
   assert.equal(snaps.length, 1);
@@ -119,14 +119,14 @@ test('successful v1 → v2 migration keeps every record and snapshots first (AC-
   await restoreSnapshot(v2.db, snaps[0].id);
   const v3 = await reopen(v2);
   assert.equal(v3.repo.get('accounts', a.id).liquid, undefined);
-  assert.equal(await v3.meta.get('dataVersion'), 1);
+  assert.equal(await v3.meta.get('dataVersion'), 2);
 });
 
 test('records archived by a migration are not counted as lost', async () => {
   const v = await freshVault();
   const a = await v.repo.put('accounts', { name: 'Old', type: 'bank', currency: 'MYR' });
   const m = {
-    version: 2,
+    version: 99,
     up: (d) => ({
       ...d,
       accounts: [],

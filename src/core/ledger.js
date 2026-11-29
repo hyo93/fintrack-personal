@@ -9,6 +9,8 @@ export const TX_TYPES = {
   income: 'Income',
   transfer: 'Transfer',
   card_payment: 'Card payment',
+  loan_payment: 'Loan payment',
+  trade: 'Investment trade',
   refund: 'Refund',
   adjustment: 'Balance adjustment',
   opening: 'Opening balance'
@@ -17,7 +19,8 @@ export const TX_TYPES = {
 export const SYSTEM_CATEGORY = {
   opening: 'cat-opening-balance-equity',
   fx: 'cat-fx-gain-loss',
-  adjustment: 'cat-balance-adjustment'
+  adjustment: 'cat-balance-adjustment',
+  interest: 'cat-loan-interest'
 };
 
 /*
@@ -81,6 +84,34 @@ export function buildPostings(entry, ctx) {
       const diff = -(from.baseAmountMinor + into.baseAmountMinor);
       if (diff !== 0) out.push(categoryPosting(SYSTEM_CATEGORY.fx, diff, 'FX difference')); // AR-3.5
       return out;
+    }
+
+    case 'loan_payment': {
+      // AR-4.2: only interest is an expense; principal is a transfer that reduces the debt.
+      const loan = need(ctx.accounts.get(entry.toAccountId), 'Choose the loan');
+      if (loan.id === account.id) throw new LedgerError('From and To must be different accounts');
+      if (loan.class !== 'liability' || loan.type === 'credit_card') throw new LedgerError('Choose a loan account');
+      if (loan.currency !== account.currency) throw new LedgerError('Loan and paying account must use the same currency');
+      positive(entry.amountMinor);
+      const interest = entry.interestMinor || 0;
+      if (!Number.isInteger(interest) || interest < 0 || interest > entry.amountMinor) throw new LedgerError('Interest must be between zero and the payment amount');
+      const principal = entry.amountMinor - interest;
+      const out = [accountPosting(account, -entry.amountMinor)];
+      if (principal > 0) out.push(accountPosting(loan, principal));
+      // Interest takes whatever base amount balances the account side (exact in MYR, rounding-safe in FX).
+      if (interest > 0) out.push(categoryPosting(SYSTEM_CATEGORY.interest, -sum(out.map((p) => p.baseAmountMinor)), 'Interest'));
+      return out;
+    }
+
+    case 'trade': {
+      // Cash moves against the account's securities sub-ledger: no income or expense (AR-5.7).
+      const gross = entry.grossMinor;
+      positive(gross, 'Enter quantity and price');
+      const dir = entry.side === 'buy' ? -1 : 1;
+      const cash = accountPosting(account, dir * gross);
+      const sec = accountPosting(account, -dir * gross);
+      sec.subLedger = 'securities';
+      return [cash, sec];
     }
 
     case 'adjustment': {

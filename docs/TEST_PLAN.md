@@ -67,6 +67,9 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | 2026-11-29 | 0.3.0 | `npm test` | 77 | 0 | Phase 03: TC-01, TC-04, TC-05, TC-14, TC-15, TC-16, TC-17, TC-18, TC-21, cross-currency FX, duplicates, budgets, reconcile, services on encrypted repo |
 | 2026-11-29 | 0.3.0 | Manual, Chrome, 390px + 1440px | 8 | 0 | Accounts via form (bank, cash, card owed) → expense/income/card purchase/card payment via form → balances & monthly totals hand-checked → duplicate warning + Save anyway → type switch clears category → recurring rent (Dec 1 upcoming) → inline budgets, honest totals → reconcile shows difference |
 
+| 2026-11-29 | 0.4.0 | `npm test` | 102 | 0 | Phase 04: TC-02, TC-03, TC-07, TC-11, loan interest (monthly, daily, Rule of 78), payoff, holdings valuation & stale prices, oversell guard, FX holdings, net worth |
+| 2026-11-29 | 0.4.0 | Manual, Chrome | 6 | 0 | Bank/brokerage/EPF/property/home loan/car loan via form with loan terms → buy 1,000 1155.KL (total RM 9,525 incl. fees) → Pay debt on home loan pre-fills RM 1,260 interest, RM 93 principal → Wealth net worth RM 198,740 hand-checked → loan page payoff month |
+
 ### M2 status: ✅ accepted 2026-11-29
 
 | AC | Result | Evidence |
@@ -98,3 +101,17 @@ Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 
 | AC-3.9 | ✅ | ledger.test + finance.test FX |
 | AC-3.10 | ✅ | Expense = open form → amount → category chip → Save (account/date default) |
 | Owner phone check | ⏳ | Pending owner test on phone after deploy |
+
+### M4 status (2026-11-29)
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-4.1 | ✅ | wealth.test + wealth-services.test net worth; manual |
+| AC-4.2 | ✅ | TC-02; services test (price update, income unchanged) |
+| AC-4.3 | ✅ | TC-03; services test loan payment split |
+| AC-4.4 | ✅ | TC-04, TC-05 (Phase 03) |
+| AC-4.5 | ✅ | TC-11 |
+| AC-4.6 | ✅ | services test USD holdings at today's FX |
+| AC-4.7 | ✅ | stale/no-price flagged, valued at cost |
+| AC-4.8 | ⚠️ | Daily-reducing formula verified by hand; needs comparison with a real bank statement by the owner |
+| AC-4.9 | ✅ | TC-07; services test |

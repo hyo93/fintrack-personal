@@ -6,6 +6,10 @@ import { makeToBase } from '../core/fx.js';
 import { findPossibleDuplicates } from '../core/duplicates.js';
 import { ACCOUNT_TYPES } from '../core/accounts.js';
 import { todayISO } from '../core/dates.js';
+import { computeHoldings, valueHoldings, heldQuantity, lowestPosition } from '../core/holdings.js';
+import { balanceSheet } from '../core/networth.js';
+import { parseDecimal, formatDecimal, lineValue } from '../core/decimal.js';
+import { estimateInterest, instalmentNumber } from '../core/loans.js';
 
 export { LedgerError };
 
@@ -59,7 +63,7 @@ export async function saveAccount(repo, form) {
     class: def.class,
     currency: form.currency,
     liquid: form.liquid ?? def.liquid,
-    valuationMode: 'ledger',
+    valuationMode: def.mode || 'ledger',
     institution: form.institution?.trim() || '',
     notes: form.notes?.trim() || '',
     openingDate: prev?.openingDate || openingDate,
@@ -157,10 +161,24 @@ export async function saveTransaction(repo, entry) {
   return repo.put('transactions', record);
 }
 
-export const deleteTransaction = (repo, id) => repo.remove('transactions', id);
+// Removing a buy (by delete or void) must not leave a later sell uncovered.
+function guardTradeRemoval(repo, id) {
+  const tx = repo.get('transactions', id);
+  if (tx?.type !== 'trade') return;
+  const rest = repo.all('transactions').filter((t) => t.id !== id);
+  if (lowestPosition(rest, tx.entry.accountId, tx.entry.instrumentId) < 0n) {
+    throw new LedgerError('Later sales depend on this buy. Delete those sales first, or record the corrected buy before removing this one.');
+  }
+}
+
+export async function deleteTransaction(repo, id) {
+  guardTradeRemoval(repo, id);
+  return repo.remove('transactions', id);
+}
 export const undeleteTransaction = (repo, id) => repo.undelete('transactions', id);
 
 export async function setVoid(repo, id, isVoid) {
+  if (isVoid) guardTradeRemoval(repo, id);
   return repo.put('transactions', { ...repo.get('transactions', id), status: isVoid ? 'void' : 'posted' }, { action: 'void' });
 }
 
@@ -227,4 +245,132 @@ export async function setCategoryArchived(repo, id, archived) {
   const c = repo.get('categories', id);
   if (c.system) throw new LedgerError('System categories can’t be archived');
   return repo.put('categories', { ...c, archived });
+}
+
+// Phase 04: investments, valuations, loans, net worth --------------------------
+
+export const ASSET_CLASSES = {
+  my_equity: 'Bursa shares', us_equity: 'US shares', etf: 'ETF', reit: 'REIT',
+  unit_trust: 'Unit trust', crypto: 'Crypto', bond: 'Bond', other: 'Other'
+};
+
+export function holdingRows(repo, asOf = todayISO()) {
+  const { accounts, currencies } = lookups(repo);
+  const exponentOf = (tx) => currencies.get(accounts.get(tx.entry.accountId)?.currency)?.exponent ?? 2;
+  const instruments = new Map(repo.all('instruments').map((i) => [i.id, i]));
+  const holdings = computeHoldings(repo.all('transactions'), { asOf, exponentOf });
+  return valueHoldings(holdings, { prices: repo.all('prices'), instruments, currencies, asOf });
+}
+
+export function netWorthAt(repo, asOf = todayISO()) {
+  const { toBase } = lookups(repo);
+  const hv = new Map();
+  const rows = holdingRows(repo, asOf);
+  for (const r of rows) hv.set(r.accountId, (hv.get(r.accountId) || 0) + r.marketValue);
+  const sheet = balanceSheet({
+    accounts: repo.all('accounts'), transactions: repo.all('transactions'), valuations: repo.all('valuations'),
+    balances: balances(repo, asOf), holdingsValueByAccount: hv, toBase, asOf
+  });
+  return { ...sheet, holdings: rows };
+}
+
+export async function saveInstrument(repo, { id, symbol, name, assetClass = 'other', currency, exchange = '' }) {
+  if (!symbol?.trim()) throw new LedgerError('Enter a symbol, e.g. 1155.KL or VOO');
+  const sym = symbol.trim().toUpperCase();
+  const dup = repo.all('instruments').find((i) => i.symbol === sym && i.currency === currency && i.id !== id);
+  if (dup) return dup;
+  return repo.put('instruments', { ...(id ? repo.get('instruments', id) : {}), id, symbol: sym, name: (name || sym).trim(), assetClass, currency, exchange });
+}
+
+// form: { accountId, instrumentId, side, quantity, price, feesMinor, date, clientRequestId }
+export async function saveTrade(repo, form) {
+  const { accounts, currencies } = lookups(repo);
+  const account = accounts.get(form.accountId);
+  if (!account || account.valuationMode !== 'holdings') throw new LedgerError('Choose a brokerage or crypto account');
+  const inst = repo.get('instruments', form.instrumentId);
+  if (!inst) throw new LedgerError('Choose what you bought or sold');
+  if (inst.currency !== account.currency) throw new LedgerError(`${inst.symbol} trades in ${inst.currency}; use a ${inst.currency} account`);
+  let qty;
+  try {
+    qty = parseDecimal(form.quantity);
+    parseDecimal(form.price, 8);
+  } catch (e) {
+    throw new LedgerError(e.message);
+  }
+  if (qty <= 0n) throw new LedgerError('Quantity must be more than zero');
+  const fees = form.feesMinor || 0;
+  if (fees < 0) throw new LedgerError('Fees can’t be negative');
+  if (form.side === 'sell') {
+    const held = heldQuantity(repo.all('transactions'), account.id, inst.id, { asOf: form.date });
+    if (qty > held) throw new LedgerError(`You hold ${formatDecimal(held)} ${inst.symbol} on that date; can’t sell more (AR-5.14)`);
+    // Later sells must still be covered once this one is in.
+    const candidate = { id: '__new', type: 'trade', status: 'posted', date: form.date, createdAt: '\uffff', entry: { accountId: account.id, instrumentId: inst.id, side: 'sell', quantity: formatDecimal(qty).replace(/,/g, '') } };
+    if (lowestPosition([...repo.all('transactions'), candidate], account.id, inst.id) < 0n) {
+      throw new LedgerError(`A later sale of ${inst.symbol} would no longer be covered. Check the date.`);
+    }
+  }
+  const value = lineValue(qty, form.price, currencies.get(account.currency)?.exponent ?? 2);
+  return saveTransaction(repo, {
+    type: 'trade', date: form.date, accountId: account.id, instrumentId: inst.id, side: form.side,
+    quantity: formatDecimal(qty).replace(/,/g, ''), price: String(form.price).trim(), feesMinor: fees,
+    grossMinor: form.side === 'buy' ? value + fees : value - fees,
+    description: `${form.side === 'buy' ? 'Buy' : 'Sell'} ${formatDecimal(qty)} ${inst.symbol}`,
+    clientRequestId: form.clientRequestId
+  });
+}
+
+export async function addPrice(repo, { instrumentId, date, price, source = '' }) {
+  try { parseDecimal(price, 8); } catch (e) { throw new LedgerError(e.message); }
+  if (!isValidDate(date)) throw new LedgerError('Choose a valid date');
+  const inst = repo.get('instruments', instrumentId);
+  if (!inst) throw new LedgerError('That instrument no longer exists');
+  const same = repo.all('prices').find((p) => p.instrumentId === instrumentId && p.date === date);
+  return repo.put('prices', { ...(same || {}), instrumentId, date, price: String(price).trim(), currency: inst.currency, source });
+}
+
+export async function addValuation(repo, { accountId, date, valueMinor, source = '' }) {
+  if (!isValidDate(date)) throw new LedgerError('Choose a valid date');
+  if (!Number.isSafeInteger(valueMinor) || valueMinor < 0) throw new LedgerError('Enter the value shown on your statement');
+  const account = repo.get('accounts', accountId);
+  if (account?.valuationMode !== 'valuation') throw new LedgerError('This account isn’t valued by statement');
+  const same = repo.all('valuations').find((v) => v.accountId === accountId && v.date === date);
+  return repo.put('valuations', { ...(same || {}), accountId, date, valueMinor, currency: account.currency, source: source.trim() });
+}
+
+export const loanTermsFor = (repo, accountId) => repo.all('loanTerms').find((t) => t.accountId === accountId) || null;
+
+// Throws before anything is saved, so a bad rate can't leave a loan account without terms.
+export function validateLoanTerms(terms) {
+  const r = String(terms.annualRatePct ?? '').trim();
+  if (r && !/^\d+(\.\d{1,4})?$/.test(r)) throw new LedgerError('Interest rate like 4.25 (percent per year)');
+  if (terms.startDate && !isValidDate(terms.startDate)) throw new LedgerError('Choose a valid first instalment date');
+  if (terms.instalmentMinor != null && (!Number.isSafeInteger(terms.instalmentMinor) || terms.instalmentMinor < 0)) throw new LedgerError('Instalment must be zero or more');
+}
+
+export async function saveLoanTerms(repo, accountId, terms) {
+  validateLoanTerms(terms);
+  const r = String(terms.annualRatePct ?? '').trim();
+  const prev = loanTermsFor(repo, accountId);
+  return repo.put('loanTerms', {
+    ...(prev || {}), accountId,
+    annualRatePct: r || '0',
+    instalmentMinor: terms.instalmentMinor || 0,
+    paymentDay: terms.paymentDay ? Math.min(31, Math.max(1, Number(terms.paymentDay))) : null,
+    interestMethod: terms.interestMethod || 'reducing_balance_daily',
+    principalMinor: terms.principalMinor || 0,
+    termMonths: terms.termMonths ? Number(terms.termMonths) : 0,
+    startDate: terms.startDate && isValidDate(terms.startDate) ? terms.startDate : null,
+    paymentAccountId: terms.paymentAccountId || null
+  });
+}
+
+// Interest estimate for a payment on `date` (AR-4.3 pre-fill; user can override).
+export function suggestLoanInterest(repo, loanId, date) {
+  const terms = loanTermsFor(repo, loanId);
+  if (!terms) return 0;
+  const outstanding = -(balances(repo, date).get(loanId) || 0);
+  const last = repo.all('transactions')
+    .filter((t) => isLive(t) && t.type === 'loan_payment' && t.entry?.toAccountId === loanId && t.date < date)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return estimateInterest({ outstanding, terms, date, lastPaymentDate: last?.date, instalmentNo: instalmentNumber(terms, date) });
 }
