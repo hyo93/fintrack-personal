@@ -1,0 +1,64 @@
+# FinTrack Personal — Test Plan
+
+**Status:** Seeded in Phase 01; expanded each phase.
+Core test cases are written as executable `node --test` specs in `tests/core/` against the pure engines in `src/core/`.
+
+---
+
+## 1. Canonical fixture
+
+`tests/fixtures/canonical.js`: a small household with every account type, 3 months of transactions, 2 USD holdings, 1 housing loan, 1 credit card, EPF, 4 contracts (one per status) and 2 goals. Expected totals are hand-calculated and committed alongside it. Every reconciliation test runs against this fixture.
+
+## 2. Roadmap accounting cases (release-blocking)
+
+Start state for each case: Bank RM 10,000 · Broker cash RM 0 · Card owed RM 0 · Mortgage owed RM 300,000 · EPF RM 100,000 · no other records.
+
+| ID | Scenario | Expected | Rules | AC |
+|---|---|---|---|---|
+| TC-01 | Transfer RM 1,000 bank → broker | Bank 9,000, Broker 1,000; total assets & net worth unchanged; month income 0, expenses 0 | AR-3.4 | AC-3.2 |
+| TC-02 | Stock value rises RM 500 (price update) | Net worth +500; income 0; expenses 0; savings rate unchanged | AR-5.4 | AC-4.2 |
+| TC-03 | Mortgage payment RM 2,000 = principal 800 + interest 1,200 | Bank −2,000; mortgage owed 299,200; expense +1,200 (Loan Interest); net worth −1,200 | AR-4.2 | AC-4.3 |
+| TC-04 | Credit card purchase RM 300 (Groceries) | Expense +300; card owed 300; bank unchanged; net worth −300 | AR-3.2 | AC-4.4 |
+| TC-05 | Card repayment RM 300 | Bank −300; card owed 0; expenses unchanged (still 300 total); net worth unchanged by the repayment | AR-3.6 | AC-3.2 |
+| TC-06 | Contract earned RM 20,000, unpaid | Available cash unchanged; Receivables 20,000; headline net worth unchanged; NW incl. receivables +20,000; earned income +20,000 (accrual view), cash income 0 | AR-6.2, 6.8 | AC-5.2 |
+| TC-07 | EPF valuation 100,000 → 103,000 | Net worth +3,000; available cash unchanged; income unchanged | AR-5.6 | AC-4.9 |
+
+## 3. Additional core cases
+
+| ID | Scenario | Expected |
+|---|---|---|
+| TC-08 | TC-06 then received RM 20,000 into bank | Bank +20,000; Receivables 0; cash income +20,000; accrual income not increased again |
+| TC-09 | Contract USD 5,000 earned @4.40, received @4.50 | Receivable 22,000 MYR booked; receipt 22,500; FX gain 500 (non-operating); receivable 0 |
+| TC-10 | Expected contract RM 30,000 @ 60% | Cash/NW/income unchanged; base forecast excludes; optimistic includes 18,000 |
+| TC-11 | Buy 100 @ 10 fee 10; buy 100 @ 12 fee 10; sell 50 @ 15 fee 5 | avg cost 11.10; cost removed 555; proceeds 745; realised gain 190 (non-operating) |
+| TC-12 | Allocate RM 5,000 bank to Baby Fund | Net worth & assets unchanged; free-to-allocate −5,000 |
+| TC-13 | Bank falls to 3,000 with 5,000 allocated | Over-allocated warning 2,000; allocation not silently changed |
+| TC-14 | Double submit same `clientRequestId` | One transaction |
+| TC-15 | Confirm recurring due item twice | One transaction |
+| TC-16 | Refund RM 50 of Groceries | Groceries expense −50 in refund month; income unchanged |
+| TC-17 | Savings rate with income 0 | Displayed blank, no NaN/∞ |
+| TC-18 | Forecast: monthly bill on 31st | Lands on 30 Nov, 31 Dec, 28 Feb (29 in leap year) |
+| TC-19 | Net worth bridge over fixture quarter | Opening + components = closing, diff 0 sen |
+| TC-20 | Cancel earned contract RM 4,000 | Bad Debt expense 4,000 in cancellation month; receivable 0; prior months unchanged |
+| TC-21 | Money arithmetic: 0.1 + 0.2 style inputs ("0.10" + "0.20") | Exactly 30 minor units |
+| TC-22 | Runway: cash 60,000, essential 7,500/mo, no income | 8.0 months |
+
+## 4. Security & data tests
+
+| ID | Test | AC |
+|---|---|---|
+| SEC-01 | Backup round-trip equality (counts + checksum) | AC-2.3 |
+| SEC-02 | Wrong backup passphrase → error, no writes | AC-2.4 |
+| SEC-03 | Tampered backup byte → error | AC-2.5 |
+| SEC-04 | IndexedDB dump contains no plaintext financial fields | AC-2.6 |
+| SEC-05 | Migration success + forced-failure rollback | AC-2.7 |
+| SEC-06 | Auto-lock clears key | AC-2.8 |
+| SEC-07 | Recovery key unlock; passphrase change | AC-2.9 |
+| SEC-08 | Repo scan for backups/tokens | AC-8.3 |
+| SEC-09 | XSS: description `<img src=x onerror=alert(1)>` renders as text | — |
+
+## 5. Results log
+
+| Date | Build | Suite | Pass | Fail | Notes |
+|---|---|---|---|---|---|
+| — | — | — | — | — | — |

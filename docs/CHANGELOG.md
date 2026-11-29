@@ -1,0 +1,6 @@
+# Changelog
+
+## [Unreleased]
+
+### Added
+- 2026-11-29 — Phase 01 draft specifications: PRD, SYSTEM_ARCHITECTURE, DATABASE_SCHEMA, ACCOUNTING_RULES, UI_SPECIFICATION, ACCEPTANCE_CRITERIA, TEST_PLAN.

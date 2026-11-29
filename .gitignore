@@ -1,0 +1,13 @@
+# Financial data must never be committed
+*.fintrack.json
+*.backup.json
+backups/
+*.csv
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Dependencies
+node_modules/
