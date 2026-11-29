@@ -11,6 +11,7 @@ import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS } from '../cor
 import { projectCashflow, runway } from '../core/forecast.js';
 import { isLoan } from '../core/accounts.js';
 import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES } from '../core/goals.js';
+import { monthlyCommitments } from '../core/commitments.js';
 import { computeHoldings, valueHoldings, heldQuantity, lowestPosition } from '../core/holdings.js';
 import { balanceSheet } from '../core/networth.js';
 import { parseDecimal, formatDecimal, lineValue, share } from '../core/decimal.js';
@@ -698,4 +699,17 @@ export async function deleteGoal(repo, id) {
   const allocs = repo.all('goalAllocations').filter((a) => a.goalId === id);
   if (allocs.length) await repo.putMany('goalAllocations', allocs.map((a) => ({ ...a, deleted: true })), { reason: 'Goal deleted' });
   return repo.remove('goals', id);
+}
+
+// Monthly fixed commitments (owner request, 2026-11-29): loans + fixed bills + budgets + savings plans.
+export function commitmentsFor(repo, today = todayISO()) {
+  const { accounts, categories, toBase } = lookups(repo);
+  const owed = balances(repo, today);
+  const loans = repo.all('accounts').filter((a) => isLoan(a)).map((a) => ({ account: a, terms: loanTermsFor(repo, a.id), outstanding: -(owed.get(a.id) || 0) }));
+  return monthlyCommitments({
+    templates: repo.all('recurringTemplates'), loans,
+    budgets: repo.all('budgets').filter((b) => b.month === monthOf(today)),
+    goals: repo.all('goals'), accounts, categories,
+    toBase: (m, c) => toBase(m, c, today)?.baseMinor ?? null
+  });
 }

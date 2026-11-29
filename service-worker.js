@@ -1,6 +1,6 @@
 // Precaches the app shell so FinTrack works offline (SYSTEM_ARCHITECTURE §7).
 // Bump VERSION on every release; tests/sw.test.js checks SHELL lists every file.
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const CACHE = `fintrack-${VERSION}`;
 
 const SHELL = [
@@ -21,6 +21,7 @@ const SHELL = [
   'src/core/balances.js',
   'src/core/budget.js',
   'src/core/canonical.js',
+  'src/core/commitments.js',
   'src/core/contracts.js',
   'src/core/dates.js',
   'src/core/decimal.js',
@@ -73,7 +74,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  // cache: 'reload' bypasses the HTTP cache, so a new version never mixes in stale copies of files.
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {

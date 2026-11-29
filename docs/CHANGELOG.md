@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-11-29
+
+### Fixed
+- Service worker install now bypasses the HTTP cache, so an update can't mix in stale copies of app files.
+
+### Added
+- Monthly commitments: one total of loan instalments, fixed bills, budgets and savings plans (top of Recurring, line on Home), each item linked to its source and never double-counted.
+
+
 ## [0.8.0] — 2026-11-29 — v1.0 release candidate
 
 ### Fixed (Phase 07 code review)

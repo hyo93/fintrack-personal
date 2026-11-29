@@ -94,6 +94,10 @@ On save: duplicate check (AR-9.2) → inline warning "Similar transaction on 27 
 - Account register: running balance column.
 - **Reconcile**: enter the statement balance and date → app shows the difference → user either finds the missing transactions or posts a Balance Adjustment (AR-3.10).
 
+### 3.5a Monthly commitments (added 2026-11-29, owner request)
+
+Top of **Recurring**, plus a line on Home: the total committed each month, grouped as Loan instalments (from loan terms or loan-payment templates), Fixed bills (active expense templates, non-monthly shown as monthly equivalent), Budgets (this month's, excluding categories a bill already covers), Savings plans (goal monthly plans and recurring transfers to non-liquid accounts). Each item links to its source; nothing is counted twice.
+
 ### 3.6 Budget
 
 Table/cards per category: Budget · Actual · Remaining · bar. Over-budget turns amber at 90% and red at 100%+. "Copy last month" and "Set from 6-month average" actions. Unbudgeted spending is listed at the bottom.

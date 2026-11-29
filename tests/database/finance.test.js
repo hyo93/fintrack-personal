@@ -130,3 +130,17 @@ test('recurring template stores entry and schedule', async () => {
   const t = await saveTemplate(repo, { name: 'Rent', entry: expense(bank.id, 150_000), schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: '2026-12-01' } });
   assert.equal(repo.get('recurringTemplates', t.id).schedule.dayOfMonth, 1);
 });
+
+test('monthly commitments from real records on the encrypted repo', async () => {
+  const { commitmentsFor, saveLoanTerms, saveGoal } = await import('../../src/modules/finance.js');
+  const { todayISO, monthOf } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000 });
+  await saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000 });
+  await saveTemplate(repo, { name: 'Parents', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-family-support', amountMinor: 80_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: todayISO() } });
+  await setBudget(repo, monthOf(todayISO()), 'cat-groceries', 200_000);
+  await saveGoal(repo, { name: 'Car emergency', type: 'general', targetMinor: 1_000_000, plannedMonthlyMinor: 30_000 });
+  const c = commitmentsFor(repo);
+  assert.equal(c.total, 485_000);
+  assert.deepEqual(c.groups.map((g) => g.kind), ['loan', 'bill', 'budget', 'saving']);
+});

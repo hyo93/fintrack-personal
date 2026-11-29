@@ -4,8 +4,9 @@ import { toast, confirmDialog } from '../../components/feedback.js';
 import { todayISO, formatDate } from '../../core/dates.js';
 import { dueItems, FREQUENCIES } from '../../core/recurring.js';
 import { TX_TYPES } from '../../core/ledger.js';
-import { lookups, skipDue, saveTemplate } from '../finance.js';
+import { lookups, skipDue, saveTemplate, commitmentsFor } from '../finance.js';
 import { money, emptyState } from '../ui.js';
+import { COMMITMENT_GROUPS } from '../../core/commitments.js';
 
 const amountOf = (t) => {
   const e = t.transactionTemplate;
@@ -26,12 +27,13 @@ export function renderRecurring(main, ctx) {
   const amountText = (t) => money(amountOf(t), currency(t), lk.currencies);
   const describe = (t) => `${TX_TYPES[t.transactionTemplate.type]} · ${lk.accounts.get(t.transactionTemplate.accountId)?.name || 'No account'}`;
 
+  const commitments = commitmentsCard(repo, lk);
   if (!templates.length) {
-    return mount(main, emptyState({
-      ic: 'repeat', title: 'No recurring items',
-      body: 'Rent, loan instalments, bills, subscriptions, salary. Add one with “Repeat this” on any new transaction, and FinTrack lists each due date here for you to confirm.',
+    return mount(main, h('div', { class: 'stack' }, commitments, emptyState({
+      ic: 'repeat', title: 'No recurring bills yet',
+      body: 'Utilities, insurance, allowances, subscriptions, salary. Add one with “Repeat this” on any new transaction, and FinTrack lists each due date here for you to confirm.',
       action: h('a', { class: 'btn btn-primary', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New recurring item')
-    }));
+    })));
   }
 
   const dueList = due.length
@@ -70,9 +72,33 @@ export function renderRecurring(main, ctx) {
   };
 
   mount(main, h('div', { class: 'stack' },
+    commitments,
     h('section', { class: 'stack-sm' }, h('div', { class: 'group-head' }, h('h2', { text: 'Due now' }), due.length > 0 && h('span', { class: 'badge badge-warn', text: String(due.length) })), dueList),
     h('section', { class: 'stack-sm' }, h('div', { class: 'group-head' }, h('h2', { text: 'Next 30 days' })), upList),
     h('section', { class: 'stack-sm' },
       h('div', { class: 'group-head' }, h('h2', { text: 'All recurring' }), h('a', { class: 'btn btn-text', href: '#/transactions/new?repeat=1' }, icon('plus'), 'New')),
       h('ul', { class: 'list' }, templates.map(templateRow)))));
+}
+
+// Every monthly commitment in one place: loans, fixed bills, budgets and savings plans.
+const SOURCE_LINK = { loan: (id) => `#/accounts/${id}`, budget: () => '#/budget', goal: (id) => `#/goals/${id}`, template: () => null };
+
+function commitmentsCard(repo, lk) {
+  const c = commitmentsFor(repo);
+  const fmt = (v) => money(v, 'MYR', lk.currencies);
+  if (!c.groups.length) {
+    return h('section', { class: 'card stack-sm', id: 'commitments' },
+      h('h2', { text: 'Monthly commitments' }),
+      h('p', { class: 'small muted', text: 'Add loans with their monthly instalment, recurring bills, a monthly budget or a goal plan, and the total you’re committed to each month appears here.' }));
+  }
+  return h('section', { class: 'card stack-sm commitments', id: 'commitments' },
+    h('div', { class: 'row-between' }, h('h2', { text: 'Monthly commitments' }), h('strong', { class: 'amount amount-lg', text: fmt(c.total) })),
+    ...c.groups.map((g) => h('details', { class: 'more commit-group' },
+      h('summary', {}, h('span', { class: 'grow', text: `${COMMITMENT_GROUPS[g.kind]} (${g.items.length})` }), h('span', { class: 'amount', text: fmt(g.total) })),
+      h('ul', { class: 'commit-items' }, g.items.map((i) => {
+        const href = SOURCE_LINK[i.source.type]?.(i.source.id);
+        const label = h('span', { class: 'grow' }, i.label, i.note && h('span', { class: 'tx-sub', text: ` · ${i.note}` }));
+        return h('li', {}, href ? h('a', { href }, label, h('span', { class: 'amount', text: fmt(i.amount) })) : h('span', { class: 'commit-row' }, label, h('span', { class: 'amount', text: fmt(i.amount) })));
+      })))),
+    h('p', { class: 'field-hint', text: 'Budgets show what you plan to spend; bills already listed aren’t counted again in budgets. Non-monthly bills are shown as a monthly equivalent.' }));
 }

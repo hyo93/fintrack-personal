@@ -75,3 +75,7 @@ test('only the deploy job can publish (S1: least-privilege workflow)', () => {
 test('app refuses to run inside a frame (S2)', () => {
   assert.match(readFileSync(join(ROOT, 'src/app.js'), 'utf8'), /window\.top !== window\.self/);
 });
+
+test('service worker precaches fresh copies, bypassing the HTTP cache', () => {
+  assert.match(readFileSync(join(ROOT, 'service-worker.js'), 'utf8'), /cache: 'reload'/);
+});
