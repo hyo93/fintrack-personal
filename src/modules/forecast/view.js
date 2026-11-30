@@ -7,7 +7,7 @@ import { lineChart } from '../../components/chart.js';
 import { lookups, forecastInputs, runwayFor, saveForecastAssumptions, positionFor, saveReserveSettings } from '../finance.js';
 import { money, segmented, emptyState } from '../ui.js';
 
-const KINDS = [['contract', 'Contracts'], ['income', 'Other income'], ['fixed', 'Bills & fixed'], ['loan', 'Loans'], ['card', 'Cards'], ['variable', 'Day-to-day']];
+const KINDS = [['contract', 'Contracts'], ['income', 'Other income'], ['fixed', 'Bills & fixed'], ['loan', 'Loans'], ['card', 'Cards'], ['variable', 'Day-to-day'], ['planned', 'Planned costs'], ['whatif', 'What-if']];
 const COLORS = { base: 'var(--series-1)', conservative: 'var(--series-2)', optimistic: 'var(--series-3)' };
 
 export function runwayText(r) {
@@ -70,9 +70,9 @@ export function renderForecast(main, ctx) {
       h('p', { class: 'small muted', text: r.beyondHorizon
         ? 'Your cash covers every bill, loan and day-to-day cost for at least 5 years without new contract income.'
         : `Cash today ${fmt(r.input.openingCash)} covers all bills, loans and day-to-day spending until about ${formatMonth(addMonths(monthOf(input.today), Math.floor(r.obligations + (1 - r.firstMonthFraction))))}.` }),
-      r.simple != null && h('p', { class: 'small muted', text: `Essentials only (${fmt(r.input.essentialMonthly)}/month${r.input.essentialSource === 'budget' ? ', from your budget' : ''}): ${r.simple.toFixed(1)} months.` }),
+      h('p', { class: 'small muted', text: `On the survival budget: ${runwayText(positionFor(repo).survivalRunway)}.` }),
       r.input.essentialSource === 'none' && h('p', { class: 'small tone-warning', text: 'Mark essential categories and record a month of spending (or set a budget) for a sharper estimate.' })),
-    noIncomeSection(ctx, lk, fmt),
+    simulatorSection(ctx, lk, fmt),
     segmented(Object.entries(SCENARIOS), scenario, (s) => ctx.navigate(`#/forecast?s=${s}`), 'Scenario'),
     h('p', { class: 'small muted', text: {
       base: 'Base: confirmed and earned contracts on their expected dates. Expected contracts are left out.',
@@ -93,25 +93,67 @@ export function renderForecast(main, ctx) {
     assumptionsPanel(ctx, input.assumptions)));
 }
 
-// "What happens if I have no income for 3, 6 or 12 months?" and the sign-off reserve (D2).
-function noIncomeSection(ctx, lk, fmt) {
+export const STATUS_WORD = { safe: 'Safe', attention: 'Needs attention', action: 'Action needed' };
+
+// One plain sentence for a sign-off scenario, saying why and what to do.
+export function scenarioText(sc, fmt, minMonths) {
+  const n = sc.months === 1 ? '1 month' : `${sc.months} months`;
+  if (sc.status === 'safe') return `After ${n} off you’d still have ${fmt(sc.normalCash)}, more than ${minMonths} months of essentials (${fmt(sc.cushion)}). You can afford the break.`;
+  if (sc.status === 'attention') {
+    return `After ${n} off you’d have ${fmt(sc.normalCash)} left, less than ${minMonths} months of essentials (${fmt(sc.cushion)}). ${sc.advice === 'cut'
+      ? `Switching to the survival budget during the break leaves ${fmt(sc.survivalCash)}.`
+      : `Line up the next contract to pay before ${formatMonth(sc.endMonth)}.`}`;
+  }
+  return sc.advice === 'cut'
+    ? `Spending as usual, cash runs out in ${formatMonth(sc.runsOutNormal)}. On the survival budget you’d still have ${fmt(sc.survivalCash)} after ${n}.`
+    : `Even on the survival budget cash runs out in ${formatMonth(sc.runsOutSurvival)}. You’d need a contract paying before then, or money from investments.`;
+}
+
+// Sign-off simulator (owner request B): 1–12 months without work, as usual vs survival budget.
+function simulatorSection(ctx, lk, fmt) {
   const p = positionFor(ctx.repo);
   const rs = p.reserve;
+  const box = h('div', { class: 'stack-sm' });
+  let pick = Number(ctx.params.query.get('off')) || 3;
+  const draw = () => {
+    const sc = p.simulator.find((x) => x.months === pick) || p.simulator[1];
+    const max = Math.max(1, ...[sc.normalCash, sc.survivalCash, sc.cushion].map(Math.abs));
+    const bar = (label, sub, v) => {
+      const fill = h('span', { class: `sim-fill ${v < 0 ? 'neg' : ''}` });
+      fill.style.width = `${(Math.abs(v) / max) * 100}%`;
+      const mark = h('span', { class: 'sim-mark', title: `${minMonths} months of essentials` });
+      mark.style.left = `${Math.min(100, (sc.cushion / max) * 100)}%`;
+      return h('div', { class: 'sim-row' },
+        h('div', { class: 'row-between' }, h('span', {}, h('strong', { text: label }), h('span', { class: 'tx-sub', text: ` · ${sub}` })),
+          h('span', { class: `amount ${v < 0 ? 'tone-negative' : ''}`, text: fmt(v) })),
+        h('div', { class: 'sim-track' }, fill, sc.cushion > 0 && v >= 0 && mark));
+    };
+    const minMonths = rs.minMonths;
+    mount(box,
+      segmented([1, 3, 6, 9, 12].map((n) => [n, `${n} mo`]), pick, (n) => { pick = n; draw(); }, 'Months without work'),
+      h('div', { class: `sim-verdict sv-${sc.status}` },
+        h('strong', { text: STATUS_WORD[sc.status] }),
+        h('p', { text: scenarioText(sc, fmt, minMonths) })),
+      h('p', { class: 'tx-sub', text: `Cash left at the end of ${formatMonth(sc.endMonth)}:` }),
+      bar('As usual', `${fmt(p.spendPerMonth)}/month`, sc.normalCash),
+      bar('Survival budget', `${fmt(p.survivalPerMonth)}/month`, sc.survivalCash),
+      sc.cushion > 0 && h('p', { class: 'tx-sub', text: `The tick marks ${minMonths} months of essentials (${fmt(sc.cushion)}): the cushion to still have when the break ends.` }));
+  };
+  draw();
   const minIn = h('input', { class: 'input', type: 'number', min: 1, max: 24, value: rs.minMonths, 'aria-label': 'Minimum months' });
   const tgtIn = h('input', { class: 'input', type: 'number', min: 1, max: 24, value: rs.targetMonths, 'aria-label': 'Comfortable months' });
   const save = async () => { await saveReserveSettings(ctx.repo, { minMonths: minIn.value, targetMonths: tgtIn.value }); toast('Reserve updated'); ctx.rerender(); };
   minIn.addEventListener('change', save);
   tgtIn.addEventListener('change', save);
   return h('section', { class: 'card stack-sm' },
-    h('h2', { text: 'With no contract income' }),
-    h('dl', { class: 'summary-bar' }, p.noIncomeTable.map((r) => h('div', {},
-      h('dt', { text: `After ${r.months} months` }),
-      h('dd', { class: `amount ${r.cash < 0 ? 'tone-negative' : ''}`, text: r.cash == null ? '—' : fmt(r.cash) }),
-      h('dd', { class: 'tx-sub', text: r.endMonth ? `end of ${formatMonth(r.endMonth, 'short')}` : '' })))),
-    h('p', { class: 'small muted', text: `Starting from ${fmt(p.cash.total)} cash and spending as you do now (about ${fmt(p.spendPerMonth)} a month, incl. planned costs). Unavoidable part: loans ${fmt(p.burn.loans)} + bills ${fmt(p.burn.bills)} + essential day-to-day ${fmt(p.burn.essentialVariable)} = ${fmt(p.burn.total)}.` }),
-    h('details', { class: 'more' }, h('summary', { text: `Sign-off reserve: ${rs.minMonths}–${rs.targetMonths} months of spending (${fmt(rs.minimum)}–${fmt(rs.target)})` }),
-      h('div', { class: 'grid-2' }, field({ label: 'Minimum months before signing off', input: minIn }).el, field({ label: 'Comfortable months', input: tgtIn }).el),
-      h('p', { class: 'field-hint', text: 'The emergency fund goal uses the comfortable number. Baby costs still to save are added on top.' })));
+    h('h2', { text: 'Can I sign off?' }),
+    h('p', { class: 'small muted', text: `Starting from ${fmt(p.cash.total)} cash already received. No new contract is assumed.` }),
+    box,
+    h('details', { class: 'more' }, h('summary', { text: 'What each budget includes' }),
+      h('p', { class: 'small muted', text: `As usual: how you actually spend, incl. planned costs like the baby plan. Survival: only loans ${fmt(p.burn.loans)} + fixed bills ${fmt(p.burn.bills)} + essential day-to-day ${fmt(p.burn.essentialVariable)} a month, plus planned costs. Choose what’s essential under Settings → Categories.` })),
+    h('details', { class: 'more' }, h('summary', { text: `Emergency reserve: ${rs.minMonths}–${rs.targetMonths} months of essentials (${fmt(rs.minimum)}–${fmt(rs.target)})` }),
+      h('div', { class: 'grid-2' }, field({ label: 'Minimum months', input: minIn }).el, field({ label: 'Preferred months', input: tgtIn }).el),
+      h('p', { class: 'field-hint', text: 'Measured on the survival budget. Money set aside for the baby fund or other goals isn’t counted as emergency cash.' })));
 }
 
 function assumptionsPanel(ctx, a) {

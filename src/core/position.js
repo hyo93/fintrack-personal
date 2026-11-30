@@ -17,14 +17,45 @@ export function monthlyBurn({ commitments, essentialVariable }) {
   return { loans, bills, essentialVariable: essentialVariable || 0, total: loans + bills + (essentialVariable || 0) };
 }
 
-// D2: 3 months of burn is the minimum to hold before signing off, 6 is comfortable. Baby costs still to save sit on top.
-// needMin/needTarget, when given, are what the no-income projection actually spends over those months
-// (same basis as the runway, incl. planned costs), so the reserve and the runway never contradict each other.
-export function signOffReserve({ burn, cash, minMonths = 3, targetMonths = 6, babyToSave = 0, needMin, needTarget }) {
-  const minimum = (needMin ?? burn * minMonths) + babyToSave;
-  const target = (needTarget ?? burn * targetMonths) + babyToSave;
-  const status = cash < minimum ? 'short' : cash < target ? 'minimum' : 'comfortable';
-  return { minimum, target, cash, status, shortBy: Math.max(0, minimum - cash), toTarget: Math.max(0, target - cash), aboveTarget: Math.max(0, cash - target), babyToSave, minMonths, targetMonths };
+// Cash a no-income projection spends over the next n months from today (this month counts only for the days left).
+export function spentOver(projection, n) {
+  const ms = projection.months;
+  const frac = projection.firstMonthFraction ?? 1;
+  const i = Math.max(1, Math.min(n, ms.length - 1));
+  const through = ms[0].opening - ms[i - 1].closing; // this month's remainder + (n-1) full months
+  const next = ms[i].outflow - ms[i].inflow;
+  return Math.max(0, Math.round(through + (1 - frac) * Math.max(0, next)));
+}
+
+// Emergency reserve (owner rules, 2026-11-30): at least 3 months of survival (essential) spending, 6 preferred.
+// It's kept separate from the baby fund: money set aside for other goals doesn't count as emergency cash.
+// needMin/needTarget: what the survival projection spends over those months (bills, loans, essentials).
+export function signOffReserve({ cash, earmarked = 0, needMin, needTarget, minMonths = 3, targetMonths = 6 }) {
+  const emergencyCash = Math.max(0, cash - earmarked);
+  const minimum = needMin;
+  const target = needTarget;
+  const status = emergencyCash < minimum ? 'short' : emergencyCash < target ? 'minimum' : 'comfortable';
+  return {
+    minimum, target, cash, earmarked, emergencyCash, status, minMonths, targetMonths,
+    shortBy: Math.max(0, minimum - emergencyCash), toTarget: Math.max(0, target - emergencyCash), aboveTarget: Math.max(0, emergencyCash - target)
+  };
+}
+
+// Sign-off simulator: n months with no work, spending normally vs on the survival budget.
+// Only money already received counts; no new contract is assumed (both projections exclude contracts).
+// status: safe | attention (left with less than minMonths of survival spending) | action (cash runs out).
+export function signOffScenario({ normal, survival, months: n, minMonths = 3 }) {
+  const at = (p, k) => p.months[Math.min(k, p.months.length - 1)];
+  const normalCash = at(normal, n).closing;
+  const survivalCash = at(survival, n).closing;
+  // What survival spending still needs in the months after the break: the cushion to hold when it ends.
+  const cushion = Math.max(0, at(survival, n).closing - at(survival, n + minMonths).closing);
+  const runsOut = (p) => p.months.slice(0, n + 1).find((m) => m.closing < 0)?.month || null;
+  let status = 'safe';
+  let advice = null;
+  if (normalCash < 0) { status = 'action'; advice = survivalCash >= 0 ? 'cut' : 'contract'; }
+  else if (normalCash < cushion) { status = 'attention'; advice = survivalCash >= cushion ? 'cut' : 'contract'; }
+  return { months: n, endMonth: at(normal, n).month, normalCash, survivalCash, cushion, status, advice, runsOutNormal: runsOut(normal), runsOutSurvival: runsOut(survival) };
 }
 
 // Cash left after 3 / 6 / 12 months with no contract income, from a no-income projection that starts this month.

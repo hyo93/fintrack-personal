@@ -10,6 +10,8 @@ export const PRIMARY = [
 ];
 
 export const SECONDARY = [
+  ['review', 'Monthly review', 'check'],
+  ['whatif', 'What if…', 'scale'],
   ['wealth', 'Wealth', 'wealth'],
   ['accounts', 'Accounts', 'wallet'],
   ['investments', 'Investments', 'trending'],

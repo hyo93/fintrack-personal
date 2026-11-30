@@ -6,7 +6,7 @@ import { todayISO, formatDate, addDays } from '../../core/dates.js';
 import { CONTRACT_STATUS, canMove } from '../../core/contracts.js';
 import { isLive } from '../../core/ledger.js';
 import {
-  lookups, contractState, saveContract, moveContract, recordContractPayment, deleteContract, LedgerError
+  lookups, contractState, contractHistoryFor, saveContract, moveContract, recordContractPayment, deleteContract, LedgerError
 } from '../finance.js';
 import { money, select, accountSelect, emptyState, segmented, categoryOptions } from '../ui.js';
 
@@ -16,6 +16,7 @@ const BADGE = { expected: '', confirmed: 'badge-ok', earned: 'badge-warn', recei
 export function renderContracts(main, ctx) {
   const [first, second] = ctx.params.path;
   if (first === 'new') return renderForm(main, ctx, null);
+  if (first === 'history') return renderHistory(main, ctx);
   if (first && second === 'edit') return renderForm(main, ctx, first);
   if (first) return renderDetail(main, ctx, first);
   return renderBoard(main, ctx);
@@ -77,7 +78,9 @@ function renderBoard(main, ctx) {
       h('div', {}, h('dt', { text: `Received ${year}` }), h('dd', { class: 'amount tone-positive', text: fmtMyr(receivedYear) }))),
     h('div', { class: 'row-between' },
       segmented([['open', `Open (${open.length})`], ['closed', `Closed (${closed.length})`]], view, (v) => ctx.navigate(`#/contracts?show=${v}`), 'Show'),
-      h('a', { class: 'btn btn-primary btn-sm', href: '#/contracts/new' }, icon('plus'), 'Add')),
+      h('div', { class: 'btn-row' },
+        h('a', { class: 'btn btn-secondary btn-sm', href: '#/contracts/history' }, icon('chart'), 'History & earnings'),
+        h('a', { class: 'btn btn-primary btn-sm', href: '#/contracts/new' }, icon('plus'), 'Add'))),
     groups.length
       ? h('div', { class: 'stack-sm' }, groups.map(([s, l]) => h('section', {},
         h('div', { class: 'group-head' }, h('h2', { text: CONTRACT_STATUS[s] }),
@@ -103,6 +106,7 @@ function renderForm(main, ctx, id) {
   const deductions = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0.00', value: prev?.deductionsMinor ? toInputString(prev.deductionsMinor) : '', disabled: locked });
   const start = h('input', { class: 'input', type: 'date', value: prev?.startDate || '' });
   const end = h('input', { class: 'input', type: 'date', value: prev?.endDate || '' });
+  const workDays = h('input', { class: 'input', type: 'number', min: 0, max: 366, inputmode: 'numeric', placeholder: 'Sign-on to sign-off', value: prev?.workDays ?? '' });
   const pay = h('input', { class: 'input', type: 'date', value: prev?.expectedPayDate || addDays(todayISO(), 45) });
   const prob = h('input', { class: 'input', type: 'number', min: 0, max: 100, step: 5, value: prev?.probabilityPct ?? 70 });
   const deposit = accountSelect(lk.accounts, prev?.depositAccountId || '', { placeholder: 'Usually paid into…', filter: (a) => a.class === 'asset' && a.valuationMode === 'ledger' });
@@ -135,7 +139,8 @@ function renderForm(main, ctx, id) {
     field({ label: 'Name', input: title }).el,
     field({ label: 'Client', input: client }).el,
     amounts,
-    h('div', { class: 'grid-2' }, field({ label: 'Work starts', input: start }).el, field({ label: 'Work ends', input: end }).el),
+    h('div', { class: 'grid-2' }, field({ label: 'Sign-on', input: start }).el, field({ label: 'Sign-off', input: end }).el),
+    field({ label: 'Actual working days (optional)', input: workDays, hint: 'Leave empty to count sign-on to sign-off.' }).el,
     field({ label: 'Expected payment date', input: pay, hint: 'When the money should reach your account. The forecast places it in this month.' }).el,
     probField.el,
     field({ label: 'Paid into', input: deposit }).el,
@@ -149,7 +154,7 @@ function renderForm(main, ctx, id) {
     try {
       const c = await saveContract(repo, {
         id: prev?.id, title: title.value, client: client.value, status: state.status, probabilityPct: prob.value,
-        startDate: start.value, endDate: end.value, expectedPayDate: pay.value, currency: currency.value,
+        startDate: start.value, endDate: end.value, workDays: workDays.value, expectedPayDate: pay.value, currency: currency.value,
         netMinor: locked ? prev.netMinor : parseAmount(net.value), grossMinor: state.useGross ? parseAmount(gross.value) || 0 : 0,
         deductionsMinor: state.useGross ? parseAmount(deductions.value) || 0 : 0, depositAccountId: deposit.value, notes: notes.value
       });
@@ -280,4 +285,46 @@ function paymentForm(ctx, lk, c, st) {
     }
   });
   return h('details', { class: 'more card', open: c.status === 'earned' }, h('summary', { text: 'Money arrived: record payment' }), form);
+}
+
+// History & earnings (owner request C): what contracts really bring in per year, per contract and per day.
+function renderHistory(main, ctx) {
+  const repo = ctx.repo;
+  const lk = lookups(repo);
+  const today = todayISO();
+  const hist = contractHistoryFor(repo, today);
+  const fmt = (v) => money(v, 'MYR', lk.currencies);
+  ctx.setTitle('Contract history');
+  if (!hist.list.length) {
+    return mount(main, emptyState({ ic: 'briefcase', title: 'No contracts worked yet', body: 'Add contracts with their sign-on and sign-off dates. Once paid, this page shows your real yearly earnings, days worked and time between contracts.', action: h('a', { class: 'btn btn-primary', href: '#/contracts/new' }, icon('plus'), 'Add contract') }));
+  }
+  const maxYear = Math.max(1, ...hist.years.map((y) => y.received));
+  const dash = (v, f = (x) => x) => (v == null ? '—' : f(v));
+  mount(main, h('div', { class: 'stack' },
+    h('dl', { class: 'summary-bar summary-4' },
+      h('div', {}, h('dt', { text: 'Received, last 12 months' }), h('dd', { class: 'amount', text: fmt(hist.received12) }), h('dd', { class: 'tx-sub', text: `${hist.days12} days worked` })),
+      h('div', {}, h('dt', { text: 'Average per contract' }), h('dd', { class: 'amount', text: dash(hist.avgPerContract, fmt) }), h('dd', { class: 'tx-sub', text: hist.avgDays ? `about ${hist.avgDays} days each` : '' })),
+      h('div', {}, h('dt', { text: 'Per working day' }), h('dd', { class: 'amount', text: dash(hist.avgPerDay, fmt) })),
+      h('div', {}, h('dt', { text: 'Time between contracts' }), h('dd', { class: 'amount', text: dash(hist.avgGapDays, (d) => `${d} days`) }), h('dd', { class: 'tx-sub', text: 'on average' }))),
+    h('section', { class: 'card stack-sm' },
+      h('h2', { text: 'By year' }),
+      h('ul', { class: 'year-bars' }, hist.years.map((y) => {
+        const bar = h('span', { class: 'mbar in' });
+        bar.style.width = `${(y.received / maxYear) * 100}%`;
+        return h('li', {},
+          h('span', { class: 'mlabel', text: y.year }),
+          h('span', { class: 'mtrack' }, bar),
+          h('span', { class: 'amount', text: fmt(y.received) }),
+          h('span', { class: 'tx-sub yb-sub', text: `${y.contracts} contract${y.contracts === 1 ? '' : 's'} · ${y.days} days` }));
+      })),
+      h('p', { class: 'small muted', text: 'Money actually received for contracts that ended in each year. Expected and unpaid amounts aren’t counted.' })),
+    h('section', {},
+      h('div', { class: 'group-head' }, h('h2', { text: 'Each contract' })),
+      h('ul', { class: 'list' }, hist.list.map((x) => h('li', {},
+        h('a', { class: 'list-item', href: `#/contracts/${x.contract.id}` },
+          h('div', { class: 'grow' },
+            h('div', { class: 'tx-title', text: x.contract.title }),
+            h('div', { class: 'tx-sub', text: [`${formatDate(x.contract.startDate, { day: 'numeric', month: 'short' })} – ${formatDate(x.contract.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}`, `${x.days} days${x.ongoing ? ' so far' : ''}`].join(' · ') }),
+            h('div', { class: 'tx-sub', text: [x.paidOn ? `Paid ${formatDate(x.paidOn)}` : x.ongoing ? 'Onboard' : 'Not paid yet', x.gapBefore != null ? `${x.gapBefore} days after the previous one` : null].filter(Boolean).join(' · ') })),
+          h('span', { class: 'amount', text: x.receivedBase ? fmt(x.receivedBase) : '—' }))))))));
 }

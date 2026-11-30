@@ -55,7 +55,7 @@ function renderList(main, ctx) {
         h('div', { class: 'grow stack-sm' },
           h('div', { class: 'row-between' },
             h('span', { class: 'tx-title', text: g.name }),
-            h('span', { class: 'amount small' }, h('strong', { text: fmt(r.covered) }), h('span', { class: 'muted', text: ` / ${fmt(r.target)}` }))),
+            h('span', { class: 'amount small' }, h('strong', { text: fmt(r.funded) }), h('span', { class: 'muted', text: ` / ${fmt(r.target)}` }))),
           bar,
           h('div', { class: `tx-sub ${r.onTrack === false ? 'tone-warning' : ''}`, text: [
             r.monthsCovered != null ? `Covers ${r.monthsCovered.toFixed(1)} months of essentials` : null,
@@ -108,13 +108,20 @@ function renderForm(main, ctx, id) {
         label.addEventListener('change', () => { item.label = label.value; });
         const amt = h('input', { class: 'input split-amount', inputmode: 'decimal', placeholder: '0.00', value: item.amountMinor ? toInputString(item.amountMinor) : '', 'aria-label': `Cost ${i + 1} amount` });
         amt.addEventListener('change', () => { try { item.amountMinor = parseAmount(amt.value) || 0; } catch { item.amountMinor = 0; } drawPlan(); });
-        return h('li', { class: 'split-line plan-line' }, label, amt,
-          h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Remove ${item.label}`, onClick: () => { plan.splice(i, 1); drawPlan(); syncLater(); } }, icon('x')));
+        // When it's expected and what's actually been paid: unpaid dated items go into the cash forecast.
+        const when = h('input', { class: 'input', type: 'date', value: item.date || '', 'aria-label': `${item.label || `Cost ${i + 1}`} expected date` });
+        when.addEventListener('change', () => { item.date = when.value || null; });
+        const act = h('input', { class: 'input split-amount', inputmode: 'decimal', placeholder: 'Paid', value: item.actualMinor ? toInputString(item.actualMinor) : '', 'aria-label': `${item.label || `Cost ${i + 1}`} paid so far` });
+        act.addEventListener('change', () => { try { item.actualMinor = parseAmount(act.value) || 0; } catch { item.actualMinor = 0; } drawPlan(); });
+        return h('li', { class: 'plan-item' },
+          h('div', { class: 'split-line plan-line' }, label, amt,
+            h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Remove ${item.label}`, onClick: () => { plan.splice(i, 1); drawPlan(); syncLater(); } }, icon('x'))),
+          h('div', { class: 'plan-sub' }, h('label', {}, h('span', { class: 'tx-sub', text: 'Expected' }), when), h('label', {}, h('span', { class: 'tx-sub', text: 'Paid so far' }), act)));
       })),
       h('div', { class: 'row-between' },
         h('button', { class: 'btn btn-text', type: 'button', onClick: () => { plan.push({ label: '', amountMinor: 0 }); drawPlan(); } }, icon('plus'), 'Add cost'),
         h('span', { class: 'amount', text: `Target ${money(total, 'MYR', lk.currencies)}` })),
-      h('p', { class: 'field-hint', text: 'Leave amounts you don’t know yet at zero and fill them in later. Government vs private hospital makes the biggest difference.' }));
+      h('p', { class: 'field-hint', text: 'Leave amounts you don’t know yet at zero and fill them in later. Give a cost an expected date and whatever is still unpaid shows up in your cash forecast that month. Monthly baby costs after the birth go under Recurring → Plan a future cost, not here, so they aren’t counted twice.' }));
   };
   drawPlan();
   let syncLater = () => {};
@@ -240,16 +247,24 @@ function renderDetail(main, ctx, id) {
   mount(main, h('div', { class: 'stack' },
     h('section', { class: 'card stack-sm' },
       h('div', { class: 'row-between' },
-        h('p', { class: 'amount amount-lg', text: fmt(r.covered) }),
+        h('p', { class: 'amount amount-lg', text: fmt(r.funded) }),
         h('a', { class: 'btn btn-secondary btn-sm', href: `#/goals/${id}/edit` }, icon('edit'), 'Edit')),
       h('p', { class: 'muted small', text: `of ${fmt(r.target)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ''} · ${Math.round(r.pct * 100)}%` }),
       progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
+      r.paid > 0 && h('p', { class: 'small muted', text: `${fmt(r.covered)} saved + ${fmt(r.paid)} already paid` }),
       h('div', { class: 'row-between' },
         h('label', { class: 'grow' }, h('span', { class: 'label', text: 'Saved so far' }),
           h('span', { class: 'field-hint block', text: inAccounts > 0 ? `Includes ${fmt(inAccounts)} set aside in your accounts below.` : 'Type what you’ve already saved for this. It’s saved straight away.' })),
         savedInput),
       h('p', { class: `small ${r.onTrack === false ? 'tone-warning' : 'muted'}`, text: statusLine(r, fmt) }),
       r.monthsCovered != null && h('p', { class: 'small muted', text: `Covers ${r.monthsCovered.toFixed(1)} months of essential spending.` })),
+    (g.costPlan || []).length > 0 && h('section', {},
+      h('div', { class: 'group-head' }, h('h2', { text: 'Cost plan' }), h('a', { class: 'btn btn-text', href: `#/goals/${id}/edit`, text: 'Edit' })),
+      h('ul', { class: 'list' }, g.costPlan.map((i) => h('li', {},
+        h('div', { class: 'list-item' },
+          h('div', { class: 'grow' }, h('div', { class: 'tx-title', text: i.label }),
+            h('div', { class: 'tx-sub', text: [i.date ? formatDate(i.date, { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date yet', i.actualMinor ? `paid ${fmt(i.actualMinor)}` : null, i.date && (i.amountMinor || 0) > (i.actualMinor || 0) ? 'in forecast' : null].filter(Boolean).join(' · ') })),
+          h('span', { class: 'amount', text: i.amountMinor ? fmt(i.amountMinor) : '—' })))))),
     r.perAccount.length > 0 && h('section', {},
       h('div', { class: 'group-head' }, h('h2', { text: 'Where it’s kept' })),
       h('ul', { class: 'list' }, r.perAccount.map((p) => h('li', {},

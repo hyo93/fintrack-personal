@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-11-30
+
+Financial security first (owner brief, 2026-11-30).
+
+### Added
+- **Home headline**: Safe / Needs attention / Action needed, with why and what to do, from the emergency reserve; links to the sign-off simulator and what-if.
+- **Survival budget**: loans + fixed bills + essential day-to-day only. Runway shown both as usual and on the survival budget.
+- **Sign-off simulator** (Forecast → "Can I sign off?"): 1, 3, 6, 9 or 12 months without work; cash left as usual vs survival, against a 3-month essentials cushion, with plain advice. No contract is assumed.
+- **What-if** page: a one-off or monthly spend, before → after for cash, both runways, emergency reserve, lowest cash and cash in 12 months, and whether it touches the baby fund. Nothing is recorded.
+- **Contract history & earnings**: days worked (sign-on to sign-off, or actual working days), time between contracts, date paid, average per contract and per day, income and days per year, last 12 months.
+- **Monthly review**: income, spending, change in cash, debt paid down, investments & EPF, net worth, baby fund, runway, big costs in the next 60 days, and a better / steady / worse verdict.
+- **Baby cost plan**: each item has an expected date and an amount paid so far. Unpaid dated items appear in the forecast; paid amounts count toward the goal.
+
+### Changed
+- **Emergency reserve** is measured on survival (essential) spending and kept separate from the baby fund: money set aside for goals isn't counted as emergency cash, and baby costs are no longer added on top.
+- Fewer reminders: the storage notice shows once ("Got it"); the debt line under net worth is gone.
+- Contract form says Sign-on / Sign-off.
+
 ## [1.3.0] — 2026-11-30
 
 ### Changed (owner feedback)

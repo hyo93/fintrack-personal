@@ -5,16 +5,16 @@ import { accountBalances, availableCash } from '../core/balances.js';
 import { makeToBase } from '../core/fx.js';
 import { findPossibleDuplicates } from '../core/duplicates.js';
 import { ACCOUNT_TYPES } from '../core/accounts.js';
-import { todayISO, monthOf, addMonths, dayInMonth } from '../core/dates.js';
+import { todayISO, monthOf, addMonths, dayInMonth, addDays } from '../core/dates.js';
 import { occurrences } from '../core/recurring.js';
 import { monthlySummary } from '../core/summary.js';
 import { formatAmount } from '../core/money.js';
-import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS } from '../core/contracts.js';
+import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS, contractHistory } from '../core/contracts.js';
 import { projectCashflow, runway } from '../core/forecast.js';
 import { isLoan } from '../core/accounts.js';
 import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES } from '../core/goals.js';
 import { monthlyCommitments } from '../core/commitments.js';
-import { liquidityTier, monthlyBurn, signOffReserve, noIncomeTable, workStatus, trailing12, debtRatios } from '../core/position.js';
+import { liquidityTier, monthlyBurn, signOffReserve, spentOver, signOffScenario, noIncomeTable, workStatus, trailing12, debtRatios } from '../core/position.js';
 import { periodMonths, cashflowByMonth } from '../core/reports.js';
 import { flagsFor } from '../database/migrations/003-personal-categories.js';
 import { computeHoldings, valueHoldings, heldQuantity, lowestPosition } from '../core/holdings.js';
@@ -411,6 +411,17 @@ export function contractState(repo, contract) {
   return { ledger, due: amountStillDue(contract, ledger), receivableId: recv?.id };
 }
 
+// Contract history: each contract with the money actually received and when (owner request C).
+export function contractHistoryFor(repo, today = todayISO()) {
+  const rows = repo.all('contracts').filter((c) => !c.deleted).map((c) => {
+    const { ledger, receivableId } = contractState(repo, c);
+    const receipts = ledger.transactions.filter((t) => t.type === 'contract_receipt')
+      .map((t) => ({ date: t.date, base: t.postings.filter((p) => p.accountId && p.accountId !== receivableId).reduce((s, p) => s + p.baseAmountMinor, 0) }));
+    return { contract: c, receivedBase: ledger.receivedBase, paidOn: receipts.map((r) => r.date).sort().at(-1) || null, receipts };
+  });
+  return contractHistory(rows, today);
+}
+
 // form: { id?, title, client, status, probabilityPct, startDate, endDate, expectedPayDate, grossMinor, deductionsMinor, netMinor, currency, depositAccountId, notes }
 export async function saveContract(repo, form) {
   if (!form.title?.trim()) throw new LedgerError('Give the contract a name, e.g. “FPSO hitch Jan”');
@@ -432,10 +443,12 @@ export async function saveContract(repo, form) {
     throw new LedgerError('The amount is locked once earned. Record the payment; any difference is booked automatically.');
   }
   const status = prev?.status || (form.status === 'confirmed' ? 'confirmed' : 'expected');
+  const workDays = form.workDays === '' || form.workDays == null ? null : Number(form.workDays);
+  if (workDays != null && !(Number.isInteger(workDays) && workDays >= 0 && workDays <= 366)) throw new LedgerError('Working days must be a whole number');
   return repo.put('contracts', {
     ...(prev || {}), id: form.id,
     title: form.title.trim(), client: (form.client || '').trim(), status,
-    probabilityPct: prob, startDate: form.startDate || null, endDate: form.endDate || null,
+    probabilityPct: prob, startDate: form.startDate || null, endDate: form.endDate || null, workDays,
     expectedPayDate: form.expectedPayDate, grossMinor: gross, deductionsMinor: deductions, netMinor: net,
     currency: form.currency || 'MYR', depositAccountId: form.depositAccountId || null, notes: (form.notes || '').trim(),
     history: prev?.history || [{ status, at: new Date().toISOString(), note: 'Created' }]
@@ -578,8 +591,22 @@ export function forecastInputs(repo, today = todayISO()) {
     variableSource: variableHist != null ? 'history' : variableBudget ? 'budget' : 'none',
     essentialMonthly: essentialHist ?? essentialBudget,
     essentialSource: essentialHist != null ? 'history' : essentialBudget ? 'budget' : 'none',
+    adjustments: plannedCosts(repo),
     assumptions: settings.forecast
   };
+}
+
+// Goal cost-plan items with a date (baby check-ups, delivery, equipment…): what's still unpaid enters the forecast then.
+export function plannedCosts(repo) {
+  const out = [];
+  for (const g of repo.all('goals')) {
+    if (g.deleted || g.archived) continue;
+    for (const i of g.costPlan || []) {
+      const left = Math.max(0, (i.amountMinor || 0) - (i.actualMinor || 0));
+      if (i.date && left > 0) out.push({ date: i.date, amount: left, label: `${g.name}: ${i.label}`, kind: 'planned', goalId: g.id });
+    }
+  }
+  return out;
 }
 
 export function forecast(repo, scenario = 'base', { today = todayISO(), months = 12 } = {}) {
@@ -612,8 +639,12 @@ export function goalsState(repo, today = todayISO(), { sheet = netWorthAt(repo, 
 export async function saveGoal(repo, form) {
   if (!form.name?.trim()) throw new LedgerError('Name the goal');
   if (!GOAL_TYPES[form.type]) throw new LedgerError('Choose a goal type');
-  const costPlan = (form.costPlan || []).filter((i) => i.label?.trim()).map((i) => ({ label: i.label.trim(), amountMinor: i.amountMinor || 0 }));
-  if (costPlan.some((i) => !Number.isSafeInteger(i.amountMinor) || i.amountMinor < 0)) throw new LedgerError('Cost plan amounts must be zero or more');
+  const costPlan = (form.costPlan || []).filter((i) => i.label?.trim()).map((i) => ({
+    label: i.label.trim(), amountMinor: i.amountMinor || 0,
+    ...(i.actualMinor ? { actualMinor: i.actualMinor } : {}), ...(i.date ? { date: i.date } : {})
+  }));
+  if (costPlan.some((i) => !Number.isSafeInteger(i.amountMinor) || i.amountMinor < 0 || (i.actualMinor != null && (!Number.isSafeInteger(i.actualMinor) || i.actualMinor < 0)))) throw new LedgerError('Cost plan amounts must be zero or more');
+  if (costPlan.some((i) => i.date && !isValidDate(i.date))) throw new LedgerError('Check the cost plan dates');
   const planTotal = costPlan.reduce((s, i) => s + i.amountMinor, 0);
   const autoEmergency = form.type === 'emergency' && form.targetMonthsOfExpenses && !form.targetMinor;
   // A cost plan with amounts still unknown (zero) is allowed: fill them in later.
@@ -747,7 +778,7 @@ export function burnFor(repo, today = todayISO(), commitments = commitmentsFor(r
   return monthlyBurn({ commitments, essentialVariable: essentialVariableFor(repo, today) });
 }
 
-export function positionFor(repo, today = todayISO()) {
+export function positionFor(repo, today = todayISO(), { extra = [] } = {}) {
   const settings = repo.get('settings', 'settings');
   const { categories, toBase } = lookups(repo);
   const commitments = commitmentsFor(repo, today);
@@ -757,29 +788,35 @@ export function positionFor(repo, today = todayISO()) {
   const tier = (n) => sheet.items.filter((i) => !i.account.archived && liquidityTier(i.account) === n && i.base != null).reduce((s, i) => s + i.base, 0);
   const goals = goalsState(repo, today, { sheet, essentialMonthly: burn.total });
   const baby = goals.rows.find((r) => r.goal.type === 'baby' && !r.goal.archived);
-  const babyToSave = baby && (!baby.goal.targetDate || baby.goal.targetDate >= today) ? baby.remaining : 0;
-  const input = forecastInputs(repo, today);
+  // `extra`: what-if spending, added on top of everything else.
+  const base = forecastInputs(repo, today);
+  const input = extra.length ? { ...base, adjustments: [...base.adjustments, ...extra] } : base;
   const r = runwayFor(repo, today, input);
   const noIncome = r.noIncome;
+  // Survival budget: loans + fixed bills + essential day-to-day only; no discretionary spending.
+  const survivalInput = { ...input, variableMonthly: burn.essentialVariable, scenario: 'base', months: 60, includeContracts: false };
+  const survival = projectCashflow(survivalInput);
+  const survivalRunway = runway({ availableCash: input.openingCash, essentialMonthly: burn.total, noIncome: survival });
   const minMonths = settings.reserve?.minMonths ?? 3;
   const targetMonths = settings.reserve?.targetMonths ?? 6;
-  // Cash the no-income projection uses over N months from today, counting the current month only for
-  // the days left (the runway does the same), so the reserve and the gauge always agree.
-  const frac = noIncome.firstMonthFraction ?? 1;
-  const ms = noIncome.months;
-  const spentBy = (n) => {
-    const i = Math.min(n, ms.length - 1);
-    const through = input.openingCash - ms[i - 1].closing; // this month's remainder + (n-1) full months
-    const nextBurn = ms[i].outflow - ms[i].inflow;
-    return Math.max(0, Math.round(through + (1 - frac) * Math.max(0, nextBurn)));
-  };
-  const reserve = signOffReserve({ burn: burn.total, cash: cash.total, minMonths, targetMonths, babyToSave, needMin: spentBy(minMonths), needTarget: spentBy(targetMonths) });
-  const spendPerMonth = Math.round(spentBy(targetMonths) / targetMonths);
+  // Emergency reserve: survival spending only, baby-plan costs left out (the baby fund is separate),
+  // and money earmarked for non-emergency goals isn't emergency cash.
+  const reserveProj = projectCashflow({ ...survivalInput, adjustments: extra });
+  const earmarked = goals.rows.filter((g) => g.goal.type !== 'emergency' && !g.goal.archived)
+    .reduce((s, g) => s + g.perAccount.filter((pa) => pa.account?.liquid && !pa.short).reduce((t, pa) => t + pa.base, 0), 0);
+  const reserve = signOffReserve({
+    cash: input.openingCash - extra.filter((x) => x.date <= today && !x.monthly).reduce((s, x) => s + x.amount, 0),
+    earmarked, minMonths, targetMonths, needMin: spentOver(reserveProj, minMonths), needTarget: spentOver(reserveProj, targetMonths)
+  });
+  const spendPerMonth = Math.round(spentOver(noIncome, targetMonths) / targetMonths);
+  const survivalPerMonth = Math.round(spentOver(survival, targetMonths) / targetMonths);
+  const simulator = [1, 3, 6, 9, 12].map((n) => signOffScenario({ normal: noIncome, survival, months: n, minMonths }));
   const months = periodMonths('last_12', today);
   const t12 = trailing12({ monthsData: cashflowByMonth(repo.all('transactions'), categories, months) });
   const ratios = debtRatios({ totalOwed: sheet.liabilities, totalAssets: sheet.assets, monthlyInstalments: burn.loans, avgMonthlyIncome: t12.avgMonthlyIncome });
   return {
-    today, commitments, burn, cash, reserve, spendPerMonth, runway: r, noIncomeTable: noIncomeTable(noIncome), work: workStatus(repo.all('contracts'), today),
+    today, commitments, burn, cash, reserve, spendPerMonth, survivalPerMonth, runway: r, survival, survivalRunway, simulator,
+    noIncomeTable: noIncomeTable(noIncome), work: workStatus(repo.all('contracts'), today),
     tiers: { 1: tier(1), 2: tier(2), 3: tier(3) }, sheet, goals, baby, trailing: t12, ratios, toBase
   };
 }
@@ -922,4 +959,55 @@ export async function setGoalPlan(repo, goalId, plannedMonthlyMinor) {
   const g = repo.get('goals', goalId);
   if (!g) throw new LedgerError('Goal not found');
   return saveGoal(repo, { ...g, plannedMonthlyMinor });
+}
+
+// Monthly review (owner request G): is my position getting better or worse?
+export function monthlyReview(repo, month, today = todayISO()) {
+  const { categories } = lookups(repo);
+  const startDate = dayInMonth(addMonths(month, -1), 31); // end of the month before
+  const endDate = dayInMonth(month, 31) < today ? dayInMonth(month, 31) : today;
+  const summary = monthlySummary(repo.all('transactions'), categories, month);
+  // Compare only accounts that already existed at the start of the month: adding an account (its opening
+  // balance or first valuation) isn't money gained.
+  const firstSeen = new Map();
+  const seen = (id, d) => { if (id && (!firstSeen.has(id) || d < firstSeen.get(id))) firstSeen.set(id, d); };
+  for (const t of repo.all('transactions')) if (isLive(t)) for (const p of t.postings) seen(p.accountId, t.date);
+  for (const v of repo.all('valuations')) if (!v.deleted) seen(v.accountId, v.date);
+  const existed = (acc) => firstSeen.has(acc.id) && firstSeen.get(acc.id) <= startDate;
+  const INVEST = ['brokerage', 'crypto_wallet', 'fixed_deposit', 'epf', 'epf_flexible'];
+  const totals = (asOf) => {
+    const t = { cash: 0, owed: 0, owned: 0, invest: 0 };
+    for (const i of netWorthAt(repo, asOf).items) {
+      if (i.base == null || i.account.type === 'receivable' || !existed(i.account)) continue;
+      if (i.account.class === 'liability') { t.owed += i.base; continue; }
+      t.owned += i.base;
+      if (i.account.liquid && !i.account.archived) t.cash += i.base;
+      if (INVEST.includes(i.account.type)) t.invest += i.base;
+    }
+    return t;
+  };
+  const a = totals(startDate);
+  const b = totals(endDate);
+  const cashStart = a.cash;
+  const cashEnd = cashPosition(repo, endDate).total;
+  const goals = goalsState(repo, today);
+  const baby = goals.rows.find((r) => r.goal.type === 'baby' && !r.goal.archived);
+  const babyAdded = baby ? repo.all('goalAllocations').filter((x) => !x.deleted && x.goalId === baby.goal.id && monthOf(x.effectiveDate) === month).reduce((s, x) => s + x.amountMinor, 0) : 0;
+  const contractIncome = repo.all('transactions').filter((t) => isLive(t) && t.type === 'contract_receipt' && monthOf(t.date) === month).length > 0;
+  const cashChange = b.cash - a.cash;
+  const netWorthChange = (b.owned - b.owed) - (a.owned - a.owed);
+  const trend = cashChange >= 0 && netWorthChange >= 0 && (cashChange > 0 || netWorthChange > 0) ? 'better' : cashChange < 0 && netWorthChange < 0 ? 'worse' : 'steady';
+  return {
+    month, income: summary.income, expenses: summary.expenses, cashStart, cashEnd, cashChange,
+    debtReduced: a.owed - b.owed, investChange: b.invest - a.invest, netWorthChange,
+    baby, babyAdded, contractIncome, trend
+  };
+}
+
+// Big bills and planned costs in the next N days (for the review): no loans or day-to-day, those are routine.
+export function upcomingLarge(repo, today = todayISO(), { days = 60, minMinor = 100_000 } = {}) {
+  const to = addDays(today, days);
+  return forecast(repo, 'base', { today, months: 3 }).lines
+    .filter((l) => ['fixed', 'planned'].includes(l.kind) && l.amount <= -minMinor && l.date && l.date >= today && l.date <= to)
+    .sort((x, y) => x.date.localeCompare(y.date));
 }

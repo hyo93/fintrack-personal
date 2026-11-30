@@ -20,8 +20,10 @@ import { renderForecast } from './modules/forecast/view.js';
 import { renderGoals } from './modules/goals/view.js';
 import { renderReports } from './modules/reports/view.js';
 import { renderCommitments } from './modules/commitments/view.js';
+import { renderWhatIf } from './modules/whatif/view.js';
+import { renderReview } from './modules/review/view.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 const ROUTES = {
   home: renderHome,
@@ -39,6 +41,8 @@ const ROUTES = {
   goals: renderGoals,
   reports: renderReports,
   commitments: renderCommitments,
+  whatif: renderWhatIf,
+  review: renderReview,
   settings: renderSettings
 };
 const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label])), categories: 'Categories', fx: 'FX rates' };

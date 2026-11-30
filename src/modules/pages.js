@@ -22,6 +22,7 @@ export async function renderHome(main, ctx) {
   const lastBackupAt = await ctx.meta.get('lastBackupAt');
   const status = backupStatus({ lastBackupAt, changesSinceBackup: repo.changesSinceBackup, reminderDays: settings.backupReminderDays });
   const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
+  const storageNoticeSeen = await ctx.meta.get('storageNoticeSeen');
   const lk = lookups(repo);
   const today = todayISO();
   const fmt = (v) => money(v, 'MYR', lk.currencies);
@@ -32,10 +33,11 @@ export async function renderHome(main, ctx) {
       h('p', { class: 'grow', text: `${status.reason} Back up to keep your data safe.` }),
       h('button', { class: 'btn btn-text', type: 'button', text: 'Back up', onClick: async () => { if (await exportFlow(ctx)) ctx.rerender(); } })));
   }
-  if (!persisted) {
+  // Shown once: regular backups are the real protection, and the backup reminder covers that.
+  if (!persisted && !storageNoticeSeen) {
     alerts.push(h('div', { class: 'alert alert-warning', role: 'status' }, icon('alert'),
       h('p', { class: 'grow', text: 'This browser may clear FinTrack’s storage when space runs low. Open it from your home-screen icon and keep regular backups.' }),
-      h('a', { class: 'btn btn-text', href: '#/settings', text: 'Details' })));
+      h('button', { class: 'btn btn-text', type: 'button', text: 'Got it', onClick: async () => { await ctx.meta.set({ storageNoticeSeen: true }); ctx.rerender(); } })));
   }
 
   if (!lk.accounts.size) {
@@ -65,6 +67,7 @@ export async function renderHome(main, ctx) {
   mount(main, h('div', { class: 'stack' },
     ...alerts,
     h('div', { class: 'dash' },
+      statusTile(p, fmt, base),
       runwayTile(p, fmt),
       reserveTile(p, fmt),
       timelineTile(repo, p, today, dueOf),
@@ -88,13 +91,46 @@ export async function renderHome(main, ctx) {
 const tile = (cls, href, title, ...body) => h(href ? 'a' : 'section', { class: `tile ${cls}`, ...(href ? { href } : {}) },
   h('div', { class: 'tile-head' }, h('span', { text: title }), href && icon('chevron')), ...body);
 
+// The headline: safe / needs attention / action needed, why, and what to do. Based on the emergency reserve
+// (survival spending, baby fund kept separate); cash running short in the base forecast also needs action.
+export function securityStatus(p, base) {
+  const rs = p.reserve;
+  const perMonth = rs.target && rs.targetMonths ? rs.target / rs.targetMonths : 0;
+  const covers = perMonth > 0 ? rs.emergencyCash / perMonth : null;
+  const short = base?.months.find((m) => m.closing < 0);
+  if (!rs.target) return { level: 'none', covers };
+  if (rs.status === 'short' || short) return { level: 'action', covers, shortMonth: short?.month };
+  if (rs.status === 'minimum') return { level: 'attention', covers };
+  return { level: 'safe', covers };
+}
+
+function statusTile(p, fmt, base) {
+  const st = securityStatus(p, base);
+  const rs = p.reserve;
+  const m = (v) => `${v.toFixed(1)} months`;
+  const text = {
+    none: ['Getting started', 'Add your loans, bills and a budget for food and household, and FinTrack will tell you how safe your cash is.'],
+    safe: ['You’re safe', `Your emergency cash covers ${m(st.covers)} of essentials with no contract, above your ${rs.targetMonths}-month target. The baby fund is kept separate.`],
+    attention: ['Doing fine, keep building', `Emergency cash covers ${m(st.covers)} of essentials: above the ${rs.minMonths}-month minimum. ${fmt(rs.toTarget)} more reaches ${rs.targetMonths} months; nothing to do right now.`],
+    action: st.shortMonth && rs.status !== 'short'
+      ? ['Action needed', `Cash runs short in ${formatMonth(st.shortMonth)} on current plans. Check the forecast: move a big cost, cut back, or line up the next contract.`]
+      : ['Action needed', `Emergency cash covers ${st.covers != null ? m(st.covers) : 'less than you need'} of essentials, below your ${rs.minMonths}-month minimum (${fmt(rs.shortBy)} short). Hold off big spending and line up the next contract${p.tiers[2] > 0 ? `; ${fmt(p.tiers[2])} in savings and investments could be drawn on` : ''}.`]
+  }[st.level];
+  return h('section', { class: `tile t-status st-${st.level}` },
+    h('div', { class: 'st-head' }, h('span', { class: 'st-dot' }), h('strong', { class: 'st-title', text: text[0] })),
+    h('p', { class: 'st-body', text: text[1] }),
+    h('div', { class: 'btn-row' },
+      h('a', { class: 'btn btn-secondary btn-sm', href: '#/forecast' }, 'Can I sign off?'),
+      h('a', { class: 'btn btn-secondary btn-sm', href: '#/whatif' }, 'What if I spend…')));
+}
+
 function runwayTile(p, fmt) {
   const r = p.runway;
   return tile('t-runway', '#/forecast', 'No-contract runway',
     runwayGauge({ value: r.obligations, beyond: r.beyondHorizon, min: p.reserve.minMonths, target: p.reserve.targetMonths, label: `If no new contract comes, cash lasts ${runwayText(r)}` }),
     h('div', { class: 'tile-stats' },
       stat('Cash today', fmt(p.cash.total)),
-      stat('Spending / month', p.spendPerMonth ? fmt(p.spendPerMonth) : '—'),
+      stat('Survival budget', runwayText(p.survivalRunway)),
       p.tiers[2] > 0 && stat('Could sell', fmt(p.tiers[2]), 'muted')),
     p.cash.missingFx.length > 0 && h('p', { class: 'tx-sub tone-warning', text: `Not counted (no exchange rate): ${p.cash.missingFx.map((a) => a.name).join(', ')}` }));
 }
@@ -102,11 +138,11 @@ function runwayTile(p, fmt) {
 function reserveTile(p, fmt) {
   const rs = p.reserve;
   const word = { short: 'Short', minimum: 'Minimum', comfortable: 'Comfortable' }[rs.status];
-  return tile(`t-reserve rs-${rs.status}`, '#/forecast', 'Before signing off',
+  return tile(`t-reserve rs-${rs.status}`, '#/forecast', 'Emergency reserve',
     h('div', { class: 'tile-big' }, h('span', { class: `rs-word rs-${rs.status}`, text: rs.target ? word : '—' })),
-    rs.target ? reserveMeter({ cash: p.cash.total, minimum: rs.minimum, target: rs.target, fmt, minMonths: rs.minMonths, targetMonths: rs.targetMonths }) : h('p', { class: 'tx-sub', text: 'Add loans, bills or a budget to size your reserve.' }),
-    rs.target > 0 && h('p', { class: 'tx-sub', text: rs.status === 'short' ? `Short ${fmt(rs.shortBy)} for ${rs.minMonths} months` : rs.status === 'minimum' ? `${fmt(rs.toTarget)} more for ${rs.targetMonths} months` : `${fmt(rs.aboveTarget)} spare above ${rs.targetMonths} months` }),
-    rs.babyToSave > 0 && h('p', { class: 'tx-sub muted', text: `Includes ${fmt(rs.babyToSave)} baby costs still to save` }));
+    rs.target ? reserveMeter({ cash: rs.emergencyCash, minimum: rs.minimum, target: rs.target, fmt, minMonths: rs.minMonths, targetMonths: rs.targetMonths }) : h('p', { class: 'tx-sub', text: 'Add loans, bills or a budget to size your reserve.' }),
+    rs.target > 0 && h('p', { class: 'tx-sub', text: rs.status === 'short' ? `${fmt(rs.shortBy)} short of ${rs.minMonths} months of essentials` : rs.status === 'minimum' ? `${fmt(rs.toTarget)} more for ${rs.targetMonths} months` : `${fmt(rs.aboveTarget)} above ${rs.targetMonths} months` }),
+    rs.earmarked > 0 && h('p', { class: 'tx-sub muted', text: `${fmt(rs.earmarked)} for the baby fund and other goals is kept separate` }));
 }
 
 function timelineTile(repo, p, today, dueOf) {
@@ -175,8 +211,7 @@ function netWorthTile(repo, p, fmt, today) {
     total > 0 && h('ul', { class: 'chart-legend' },
       h('li', {}, h('span', { class: 'key-swatch tier-1' }), `Cash ${pct(p.tiers[1])}`),
       h('li', {}, h('span', { class: 'key-swatch tier-2' }), `Sellable ${pct(p.tiers[2])}`),
-      h('li', {}, h('span', { class: 'key-swatch tier-3' }), `Locked ${pct(p.tiers[3])}`)),
-    h('p', { class: 'tx-sub', text: `Owe ${fmt(p.sheet.liabilities)}${p.ratios.debtToAsset != null ? ` · ${Math.round(p.ratios.debtToAsset * 100)}% of assets` : ''}` }));
+      h('li', {}, h('span', { class: 'key-swatch tier-3' }), `Locked ${pct(p.tiers[3])}`)));
 }
 
 function babyTile(p, fmt, today) {
@@ -187,7 +222,7 @@ function babyTile(p, fmt, today) {
     h('div', { class: 'tile-big-row' },
       h('span', { class: 'tile-big', text: months != null ? `${months}` : '—' }), h('span', { class: 'tx-sub', text: months === 1 ? 'month to go' : 'months to go' })),
     progress(b.pct, b.onTrack === false ? 'near' : 'ok'),
-    h('p', { class: 'tx-sub', text: `${fmt(b.covered)} of ${fmt(b.target)}${b.requiredMonthly ? ` · ${fmt(b.requiredMonthly)}/month` : ''}` }));
+    h('p', { class: 'tx-sub', text: `${fmt(b.funded)} of ${fmt(b.target)}${b.requiredMonthly ? ` · ${fmt(b.requiredMonthly)}/month` : ''}` }));
 }
 
 // Every goal's progress at a glance.
@@ -200,14 +235,14 @@ function goalsTile(p, fmt) {
         h('span', { class: 'goal-name', text: r.goal.name }),
         h('span', { class: 'amount tx-sub', text: `${Math.round(r.pct * 100)}%` })),
       progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
-      h('span', { class: 'tx-sub amount', text: `${fmt(r.covered)} of ${fmt(r.target)}` })))),
+      h('span', { class: 'tx-sub amount', text: `${fmt(r.funded)} of ${fmt(r.target)}` })))),
     rows.length > 5 && h('p', { class: 'tx-sub', text: `+${rows.length - 5} more` }));
 }
 
 function monthTile(summary, p, fmt, month, owedToYou) {
   const max = Math.max(summary.income, summary.expenses, 1);
   const bar = (v, cls) => { const b = h('span', { class: `mbar ${cls}` }); b.style.width = `${(v / max) * 100}%`; return b; };
-  return tile('t-month', `#/transactions?month=${month}`, formatMonth(month),
+  return tile('t-month', `#/review?month=${month}`, formatMonth(month),
     h('div', { class: 'mbars' },
       h('span', { class: 'mlabel', text: 'In' }), h('span', { class: 'mtrack' }, bar(summary.income, 'in')), h('span', { class: 'amount', text: fmt(summary.income) }),
       h('span', { class: 'mlabel', text: 'Out' }), h('span', { class: 'mtrack' }, bar(summary.expenses, 'out')), h('span', { class: 'amount', text: fmt(summary.expenses) })),

@@ -16,6 +16,7 @@ const pctOf = (minor, pct) => Math.round((minor * pct) / 100);
    templates, transactions, accounts (Map), toBase(minor, currency) -> base minor | null,
    loans: [{ account, terms, outstanding, months }],  // months: instalments left (null = unknown)
    cardOwedBase, variableMonthly,
+   adjustments: [{ date, amount, label, monthly, kind }],  // planned costs (goal cost plans) and what-ifs; amount = outflow
    assumptions: { conservativePayDelayMonths, conservativeVariableUpliftPct, conservativeFxHaircutPct, optimisticIncludeExpected, optimisticUseProbability }
  }
 */
@@ -106,6 +107,16 @@ export function projectCashflow(input) {
     for (let i = 0; i < months; i++) {
       const amt = i === 0 ? Math.round((variable * remaining) / dim) : variable;
       add(addMonths(first, i), 'variable', 'Day-to-day spending', -amt, { type: 'variable' });
+    }
+  }
+
+  // --- Planned costs with a date (baby cost plan) and what-if spending. Past-due unpaid ones land this month.
+  for (const adj of input.adjustments || []) {
+    if (!adj.amount || !adj.date) continue;
+    const start = adj.date < today ? first : monthOf(adj.date);
+    for (let month = start; month <= last; month = addMonths(month, 1)) {
+      add(month, adj.kind || 'planned', adj.label, -adj.amount, { type: adj.kind || 'planned' }, { date: adj.date < today ? null : adj.date });
+      if (!adj.monthly) break;
     }
   }
 
