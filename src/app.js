@@ -21,7 +21,7 @@ import { renderGoals } from './modules/goals/view.js';
 import { renderReports } from './modules/reports/view.js';
 import { renderCommitments } from './modules/commitments/view.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 const ROUTES = {
   home: renderHome,
