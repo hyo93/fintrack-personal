@@ -183,3 +183,23 @@ test('commitments status respects skipped dates and real bill amounts; edits kee
   await fin.setTemplateAmount(repo, yearly.id, 130_000);
   assert.equal(repo.get('recurringTemplates', yearly.id).forecastInclude, false);
 });
+
+test('commitments show when each falls due: day of month, or next date for yearly bills', async () => {
+  const fin = await import('../../src/modules/finance.js');
+  const { dueText, nextDueItem } = await import('../../src/modules/commitments/view.js');
+  const { todayISO, monthOf } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000 });
+  await fin.saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000, paymentDay: 3 });
+  await saveTemplate(repo, { name: 'Wifi', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-utilities', amountMinor: 15_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 22, startDate: `${monthOf(todayISO())}-22` } });
+  await saveTemplate(repo, { name: 'Insurance', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-insurance', amountMinor: 120_000 }] }, schedule: { freq: 'yearly', interval: 1, dayOfMonth: 1, startDate: '2027-03-01' } });
+  const st = fin.commitmentsStatus(repo, '2026-11-30');
+  const by = (l) => st.items.find((i) => i.label === l);
+  assert.equal(by('Car loan').dueDay, 3);
+  assert.equal(by('Car loan').nextDue, '2026-12-03');
+  assert.equal(by('Wifi').dueDay, 22);
+  assert.equal(by('Wifi').nextDue, '2026-12-22');
+  assert.equal(dueText(by('Car loan')), 'Due 3rd');
+  assert.equal(dueText(by('Wifi')), 'Due 22nd');
+  assert.equal(nextDueItem(st.items).label, 'Car loan');
+});

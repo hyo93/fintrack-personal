@@ -57,6 +57,10 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
       covered += Math.round(base * ratio);
       perAccount.push({ account: acc, amount: amt, base, short: ratio < 1 });
     }
+    // Savings the owner typed in by hand (money not in a tracked account), on top of account earmarks.
+    const manual = g.savedManualMinor || 0;
+    saved += manual;
+    covered += manual;
     // A cost plan (baby: check-ups, delivery, equipment…) adds up to the target.
     const planTotal = (g.costPlan || []).reduce((s, i) => s + (i.amountMinor || 0), 0);
     const target = planTotal > 0 ? planTotal
@@ -81,7 +85,7 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
       : estCompletion && estCompletion !== 'done' ? estCompletion <= monthOf(g.targetDate) : false;
 
     return {
-      goal: g, target, saved, covered, remaining, pct: Math.min(1, pct), overshoot: Math.max(0, covered - target),
+      goal: g, target, saved, covered, manual, remaining, pct: Math.min(1, pct), overshoot: Math.max(0, covered - target),
       requiredMonthly, pace, estCompletion, onTrack, perAccount,
       monthsCovered: g.type === 'emergency' && essentialMonthly > 0 ? covered / essentialMonthly : null,
       nonLiquid: g.type === 'emergency' && perAccount.some((p) => p.account && !p.account.liquid) // AR-8.10 warning

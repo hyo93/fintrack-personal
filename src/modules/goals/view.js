@@ -5,7 +5,7 @@ import { parseAmount, toInputString, MoneyError } from '../../core/money.js';
 import { formatDate, formatMonth } from '../../core/dates.js';
 import { GOAL_TYPES } from '../../core/goals.js';
 import {
-  lookups, goalsState, saveGoal, allocateToGoal, releaseFromGoal, resolveOverAllocation, deleteGoal, LedgerError
+  lookups, goalsState, saveGoal, setGoalSaved, allocateToGoal, releaseFromGoal, resolveOverAllocation, deleteGoal, LedgerError
 } from '../finance.js';
 import { money, select, accountSelect, emptyState, progress } from '../ui.js';
 
@@ -225,6 +225,16 @@ function renderDetail(main, ctx, id) {
     }
   });
 
+  // Saved so far, typed by hand: for money the app doesn't track in an account.
+  const savedInput = h('input', { class: 'input commit-amount', inputmode: 'decimal', value: toInputString(r.covered), 'aria-label': 'Saved so far' });
+  savedInput.addEventListener('change', async () => {
+    let v;
+    try { v = parseAmount(savedInput.value); } catch (ex) { toast(ex.message, { type: 'error' }); return; }
+    try { await setGoalSaved(repo, id, v || 0); toast('Saved amount updated'); ctx.rerender(); }
+    catch (ex) { toast(ex.message, { type: 'error' }); savedInput.value = toInputString(r.covered); }
+  });
+  const inAccounts = r.covered - r.manual;
+
   const history = repo.all('goalAllocations').filter((a) => a.goalId === id).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
   mount(main, h('div', { class: 'stack' },
@@ -234,6 +244,10 @@ function renderDetail(main, ctx, id) {
         h('a', { class: 'btn btn-secondary btn-sm', href: `#/goals/${id}/edit` }, icon('edit'), 'Edit')),
       h('p', { class: 'muted small', text: `of ${fmt(r.target)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ''} · ${Math.round(r.pct * 100)}%` }),
       progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
+      h('div', { class: 'row-between' },
+        h('label', { class: 'grow' }, h('span', { class: 'label', text: 'Saved so far' }),
+          h('span', { class: 'field-hint block', text: inAccounts > 0 ? `Includes ${fmt(inAccounts)} set aside in your accounts below.` : 'Type what you’ve already saved for this. It’s saved straight away.' })),
+        savedInput),
       h('p', { class: `small ${r.onTrack === false ? 'tone-warning' : 'muted'}`, text: statusLine(r, fmt) }),
       r.monthsCovered != null && h('p', { class: 'small muted', text: `Covers ${r.monthsCovered.toFixed(1)} months of essential spending.` })),
     r.perAccount.length > 0 && h('section', {},

@@ -482,7 +482,6 @@ a.runway-link:hover { border-color: var(--accent); }
 .chip-state .icon { width: 12px; height: 12px; }
 .chip-state.ok { background: var(--accent-soft); color: var(--accent); }
 .chip-state.bad { background: var(--negative-soft); color: var(--negative); }
-.state-paid .commit-name { color: var(--text-2); }
 .commit-progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s2); }
 .commit-add-budget { display: grid; grid-template-columns: 1fr 110px; gap: var(--s2); padding-top: var(--s2); }
 
@@ -491,7 +490,7 @@ a.runway-link:hover { border-color: var(--accent); }
 @media (min-width: 720px) {
   .dash { grid-template-columns: repeat(6, 1fr); }
   .t-runway, .t-reserve, .t-networth, .t-baby { grid-column: span 3; }
-  .t-timeline, .t-month { grid-column: span 6; }
+  .t-timeline, .t-month, .t-goals { grid-column: span 6; }
   .t-curve { grid-column: span 4; }
   .t-commit { grid-column: span 2; }
 }
@@ -597,3 +596,8 @@ path.gv-bad, path.gv-warn, path.gv-good { fill: none; }
 .due-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .due-list a { display: flex; align-items: center; gap: var(--s2); min-height: 44px; color: var(--text); text-decoration: none; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .due-list li:first-child a { border-top: 0; }
+
+/* Goals tile: one bar per goal, two columns when there's room */
+.goal-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3) var(--s4); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.goal-bars li { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.goal-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

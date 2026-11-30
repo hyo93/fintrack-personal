@@ -620,11 +620,13 @@ export async function saveGoal(repo, form) {
   if (!autoEmergency && !costPlan.length && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount, or a cost plan');
   if (form.targetDate && !isValidDate(form.targetDate)) throw new LedgerError('Choose a valid target date');
   if (form.plannedMonthlyMinor != null && form.plannedMonthlyMinor < 0) throw new LedgerError('Monthly plan can’t be negative');
+  if (form.savedManualMinor != null && (!Number.isSafeInteger(form.savedManualMinor) || form.savedManualMinor < 0)) throw new LedgerError('Saved amount can’t be negative');
   const prev = form.id ? repo.get('goals', form.id) : null;
   return repo.put('goals', {
     ...(prev || {}), id: form.id, name: form.name.trim(), type: form.type,
     costPlan, targetMinor: autoEmergency ? 0 : planTotal || form.targetMinor, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
     targetDate: form.targetDate || null, plannedMonthlyMinor: form.plannedMonthlyMinor || 0,
+    savedManualMinor: form.savedManualMinor ?? prev?.savedManualMinor ?? 0,
     priority: form.priority ?? prev?.priority ?? repo.all('goals').length + 1, archived: prev?.archived ?? false
   });
 }
@@ -851,6 +853,8 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
         const pays = txs.filter((t) => t.type === 'loan_payment' && t.entry?.toAccountId === i.source.id);
         it.paid = pays.reduce((s, t) => s + Math.abs(t.postings.find((p) => p.amountMinor < 0)?.baseAmountMinor || 0), 0);
         it.dueDate = terms?.paymentDay ? dayInMonth(month, terms.paymentDay) : null;
+        it.dueDay = terms?.paymentDay || null;
+        it.nextDue = it.dueDate ? (it.dueDate >= today ? it.dueDate : dayInMonth(addMonths(month, 1), terms.paymentDay)) : null;
         it.state = it.paid > 0 ? 'paid' : it.dueDate && it.dueDate < today ? 'overdue' : 'due';
       } else if (i.source.type === 'template') {
         const t = templates.get(i.source.id);
@@ -863,6 +867,11 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
         it.paid = done.length * each;
         it.toPay = (dates.length - done.length) * each;
         it.template = t;
+        if (t) {
+          // Fixed bills: just when they fall due (a day each month, or the next date for yearly ones).
+          it.nextDue = occurrences(t.schedule, today, dayInMonth(addMonths(month, 13), 31)).find((d) => !(t.skippedDates || []).includes(d)) || null;
+          if ((t.schedule.freq || 'monthly') === 'monthly' && (t.schedule.interval || 1) === 1) it.dueDay = t.schedule.dayOfMonth || Number(t.schedule.startDate.slice(8, 10));
+        }
       } else if (i.source.type === 'budget') {
         it.paid = summary.byCategory.get(i.source.id) || 0; // spent so far
         it.state = it.paid > i.amount ? 'over' : 'budget';
@@ -896,6 +905,17 @@ export async function setTemplateAmount(repo, templateId, amountMinor) {
   if ((e.lines || []).length > 1) throw new LedgerError('This bill is split across categories. Edit it under Recurring.');
   const entry = e.lines ? { ...e, lines: [{ ...e.lines[0], amountMinor }] } : { ...e, amountMinor };
   return saveTemplate(repo, { ...t, entry });
+}
+
+// "Saved so far" typed by the owner: the part not earmarked in an account is kept on the goal.
+export async function setGoalSaved(repo, goalId, totalMinor) {
+  const g = repo.get('goals', goalId);
+  if (!g) throw new LedgerError('Goal not found');
+  if (!Number.isSafeInteger(totalMinor) || totalMinor < 0) throw new LedgerError('Enter how much you’ve saved');
+  const r = goalsState(repo).rows.find((x) => x.goal.id === goalId);
+  const inAccounts = (r?.covered || 0) - (r?.manual || 0);
+  if (totalMinor < inAccounts) throw new LedgerError('More than that is set aside in your accounts. Release some below first.');
+  return saveGoal(repo, { ...g, savedManualMinor: totalMinor - inAccounts });
 }
 
 export async function setGoalPlan(repo, goalId, plannedMonthlyMinor) {

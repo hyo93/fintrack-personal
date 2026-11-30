@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-11-30
+
+### Changed (owner feedback)
+- **Commitments** no longer track paid / not paid (they're fixed and always paid). Each item shows when it falls due ("Due 15th", or the next date for yearly bills); the Pay / Set aside buttons and the paid progress are gone. The header and Home tile show the next item due.
+
+### Added
+- **Goals: "Saved so far"** on each goal's page: type what you've already saved and it's stored straight away. Money set aside in tracked accounts still counts on top and can't be typed below.
+- **Goals tile on Home**: every goal's progress bar, percent and amount.
+
 ## [1.2.0] — 2026-11-29
 
 ### Added

@@ -10,6 +10,7 @@ import { runwayGauge, reserveMeter, cashCurve, workTimeline } from '../component
 import { compact, stackedBar } from '../components/chart.js';
 import { monthEnd } from '../core/reports.js';
 import { runwayText } from './forecast/view.js';
+import { nextDueItem } from './commitments/view.js';
 import { money, txRow, progress } from './ui.js';
 import { monthlySummary } from '../core/summary.js';
 import { dueItems } from '../core/recurring.js';
@@ -71,6 +72,7 @@ export async function renderHome(main, ctx) {
       commitmentsTile(commit, fmt),
       netWorthTile(repo, p, fmt, today),
       babyTile(p, fmt, today),
+      goalsTile(p, fmt),
       monthTile(summary, p, fmt, month, owedToYou),
       due.length > 0 && dueTile(due, today)),
     h('section', { class: 'stack-sm' },
@@ -151,7 +153,7 @@ function commitmentsTile(st, fmt) {
   return tile('t-commit', '#/commitments', 'Monthly commitments',
     h('div', { class: 'tile-big amount', text: st.total ? fmt(st.total) : '—' }),
     st.total > 0 && stackedBar({ segments: st.groups.map((g) => ({ label: g.label.split(' ')[0], value: g.total, color: COLORS[g.kind] })), format: fmt, ariaLabel: `Monthly commitments ${fmt(st.total)}: ${st.groups.map((g) => `${g.label} ${fmt(g.total)}`).join(', ')}` }),
-    st.payableCount > 0 && h('p', { class: 'tx-sub', text: `${st.paidCount}/${st.payableCount} paid this month${st.stillToPay ? ` · ${fmt(st.stillToPay)} to go` : ''}` }));
+    (() => { const n = nextDueItem(st.items); return n && h('p', { class: 'tx-sub', text: `Next due: ${n.label} · ${formatDate(n.nextDue, { day: 'numeric', month: 'short' })}` }); })());
 }
 
 function netWorthTile(repo, p, fmt, today) {
@@ -186,6 +188,20 @@ function babyTile(p, fmt, today) {
       h('span', { class: 'tile-big', text: months != null ? `${months}` : '—' }), h('span', { class: 'tx-sub', text: months === 1 ? 'month to go' : 'months to go' })),
     progress(b.pct, b.onTrack === false ? 'near' : 'ok'),
     h('p', { class: 'tx-sub', text: `${fmt(b.covered)} of ${fmt(b.target)}${b.requiredMonthly ? ` · ${fmt(b.requiredMonthly)}/month` : ''}` }));
+}
+
+// Every goal's progress at a glance.
+function goalsTile(p, fmt) {
+  const rows = p.goals.rows.filter((r) => !r.goal.archived).sort((a, b) => (a.goal.priority ?? 0) - (b.goal.priority ?? 0));
+  if (!rows.length) return tile('t-goals', '#/goals/new', 'Goals', h('p', { class: 'tx-sub', text: 'Add an emergency fund or another goal to track it here.' }));
+  return tile('t-goals', '#/goals', 'Goals',
+    h('ul', { class: 'goal-bars' }, rows.slice(0, 5).map((r) => h('li', {},
+      h('div', { class: 'row-between' },
+        h('span', { class: 'goal-name', text: r.goal.name }),
+        h('span', { class: 'amount tx-sub', text: `${Math.round(r.pct * 100)}%` })),
+      progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
+      h('span', { class: 'tx-sub amount', text: `${fmt(r.covered)} of ${fmt(r.target)}` })))),
+    rows.length > 5 && h('p', { class: 'tx-sub', text: `+${rows.length - 5} more` }));
 }
 
 function monthTile(summary, p, fmt, month, owedToYou) {

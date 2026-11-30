@@ -132,3 +132,21 @@ test('baby goal from a cost plan; future costs reach the forecast but not todayâ
   assert.equal(f.months.find((m) => m.month === '2027-06').byKind.fixed, -150_000);
   assert.equal(repo.all('transactions').filter((t) => t.recurringTemplateId).length, 0);
 });
+
+test('saved so far typed by hand: adds on top of account earmarks, kept across edits', async () => {
+  const { setGoalSaved } = await import('../../src/modules/finance.js');
+  const { repo, bank, baby } = await setup();
+  await setGoalSaved(repo, baby.id, 300_000);
+  let r = goalsState(repo).rows.find((x) => x.goal.id === baby.id);
+  assert.equal(r.covered, 300_000);
+  assert.equal(r.remaining, 1_700_000);
+  await allocateToGoal(repo, { goalId: baby.id, accountId: bank.id, amountMinor: 200_000 });
+  r = goalsState(repo).rows.find((x) => x.goal.id === baby.id);
+  assert.equal(r.covered, 500_000);
+  // Typing a total sets only the hand-entered part; it can't go below what accounts hold.
+  await setGoalSaved(repo, baby.id, 900_000);
+  assert.equal(repo.get('goals', baby.id).savedManualMinor, 700_000);
+  await assert.rejects(setGoalSaved(repo, baby.id, 100_000), /set aside in your accounts/);
+  await saveGoal(repo, { ...repo.get('goals', baby.id), name: 'Baby' });
+  assert.equal(repo.get('goals', baby.id).savedManualMinor, 700_000);
+});
