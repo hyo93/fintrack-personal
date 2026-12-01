@@ -1,6 +1,6 @@
 // Precaches the app shell so FinTrack works offline (SYSTEM_ARCHITECTURE §7).
 // Bump VERSION on every release; tests/sw.test.js checks SHELL lists every file.
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const CACHE = `fintrack-${VERSION}`;
 
 const SHELL = [
@@ -40,6 +40,7 @@ const SHELL = [
   'src/core/recurring.js',
   'src/core/reports.js',
   'src/core/summary.js',
+  'src/core/sync-merge.js',
   'src/database/db.js',
   'src/database/migrations/001-initial-seed.js',
   'src/database/migrations/002-holdings-accounts.js',
@@ -66,6 +67,7 @@ const SHELL = [
   'src/modules/settings/reference.js',
   'src/modules/settings/view.js',
   'src/modules/shell.js',
+  'src/modules/sync/service.js',
   'src/modules/transactions/view.js',
   'src/modules/ui.js',
   'src/modules/wealth/view.js',

@@ -54,7 +54,9 @@ test('index.html has a strict CSP and no inline scripts', () => {
   assert.match(html, /Content-Security-Policy/);
   assert.match(html, /script-src 'self'/);
   assert.doesNotMatch(html, /<script>(?!<\/script>)/);
-  assert.doesNotMatch(html, /https?:\/\/(?!www\.w3\.org)/, 'no external URLs');
+  // The only outside address: GitHub's API, for opt-in encrypted sync to the owner's private repo.
+  assert.match(html, /connect-src 'self' https:\/\/api\.github\.com;/);
+  assert.doesNotMatch(html.replace("connect-src 'self' https://api.github.com;", ''), /https?:\/\/(?!www\.w3\.org)/, 'no other external URLs');
 });
 
 test('gitignore keeps backups out of the repo (AC-8.3)', () => {

@@ -22,8 +22,9 @@ import { renderReports } from './modules/reports/view.js';
 import { renderCommitments } from './modules/commitments/view.js';
 import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
+import { startAutoSync } from './modules/sync/service.js';
 
-export const APP_VERSION = '1.6.1';
+export const APP_VERSION = '1.7.0';
 
 const ROUTES = {
   home: renderHome,
@@ -49,7 +50,7 @@ const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, labe
 
 const root = document.getElementById('app');
 // passphrase: kept only while unlocked, so backups and restores don't ask for it again (owner request, 2026-12-01).
-const state = { db: null, meta: null, repo: null, passphrase: null, lastActivity: Date.now(), timer: null, renderSeq: 0 };
+const state = { db: null, meta: null, repo: null, passphrase: null, stopSync: null, lastActivity: Date.now(), timer: null, renderSeq: 0 };
 
 const ctx = {
   appVersion: APP_VERSION,
@@ -105,7 +106,16 @@ async function startSession(key, passphrase = null) {
   await runMigrations({ db: state.db, repo, meta: state.meta });
   state.repo = repo;
   startAutoLock();
+  state.stopSync?.();
+  state.stopSync = startAutoSync(ctx, { onPulled: refreshAfterSync });
   return ctx;
+}
+
+// Changes arrived from the other device: redraw, unless the owner is typing in a form or dialog.
+function refreshAfterSync() {
+  const editing = document.querySelector('dialog[open], form.tx-form') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if (!editing) render();
+  toast('Updated from your other device');
 }
 
 function openApp() {
@@ -133,6 +143,8 @@ function lock({ silent = false } = {}) {
   for (const d of document.querySelectorAll('dialog')) d.close();
   state.repo = null; // drops the decrypted cache and the key reference
   state.passphrase = null;
+  state.stopSync?.();
+  state.stopSync = null;
   clearInterval(state.timer);
   if (!silent) showUnlock();
 }

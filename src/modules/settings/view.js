@@ -7,6 +7,7 @@ import { listSnapshots, restoreSnapshot } from '../../database/snapshots.js';
 import { DB_VERSION } from '../../database/schema.js';
 import { formatDateTime, formatBytes } from '../../core/format.js';
 import { exportFlow, restoreFlow } from '../backup/dialogs.js';
+import { syncConfig, saveSyncConfig, turnOffSync, syncNow } from '../sync/service.js';
 
 const AUTO_LOCK_OPTIONS = [1, 5, 10, 15, 30, 60];
 const STORE_LABELS = {
@@ -53,6 +54,9 @@ export async function renderSettings(main, ctx) {
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn btn-primary', type: 'button', onClick: async () => { if (await exportFlow(ctx)) ctx.rerender(); } }, icon('download'), 'Export backup'),
       h('button', { class: 'btn btn-secondary', type: 'button', onClick: async () => { if (await restoreFlow(ctx)) ctx.rerender(); } }, icon('upload'), 'Restore')));
+
+  // Sync between devices
+  const sync = await syncSection(ctx);
 
   // Data
   const rows = Object.entries(counts).filter(([, n]) => n > 0)
@@ -101,7 +105,63 @@ export async function renderSettings(main, ctx) {
     h('li', {}, h('a', { class: 'list-item', href: '#/categories' }, icon('tag'), h('span', { class: 'grow', text: 'Categories' }), icon('chevron'))),
     h('li', {}, h('a', { class: 'list-item', href: '#/fx' }, icon('globe'), h('span', { class: 'grow', text: 'FX rates' }), icon('chevron'))));
 
-  mount(main, h('div', { class: 'stack' }, reference, security, backup, data, danger, about));
+  mount(main, h('div', { class: 'stack' }, reference, security, sync, backup, data, danger, about));
+}
+
+// Sync: phone and computer share data through the owner's private GitHub repo (encrypted).
+async function syncSection(ctx) {
+  const cfg = syncConfig(ctx.repo);
+  const last = await ctx.meta.get('lastSyncedAt');
+  const error = await ctx.meta.get('syncError');
+  const run = async (btn, label) => {
+    btn.disabled = true;
+    btn.textContent = 'Syncing…';
+    try {
+      const r = await syncNow(ctx);
+      toast(r.pulled ? `Synced · ${r.pulled} changes from your other device` : 'Synced');
+    } catch (e) {
+      toast(e.message, { type: 'error', timeout: 10000 });
+      if (e.auth && !last) await turnOffSync(ctx.repo);
+    }
+    btn.textContent = label;
+    btn.disabled = false;
+    ctx.rerender();
+  };
+
+  if (cfg) {
+    const now = h('button', { class: 'btn btn-primary', type: 'button', text: 'Sync now' });
+    now.addEventListener('click', () => run(now, 'Sync now'));
+    return h('section', { class: 'card stack', id: 'sync' },
+      h('h2', { text: 'Sync between devices' }),
+      h('dl', { class: 'kv' },
+        h('dt', { text: 'Repository' }), h('dd', { text: cfg.repoName }),
+        h('dt', { text: 'Last synced' }), h('dd', { text: last ? formatDateTime(last) : 'Not yet' })),
+      error && h('p', { class: 'field-hint error', text: error }),
+      h('p', { class: 'small muted', text: 'Syncs by itself when you open the app and a few seconds after each change. Use the same passphrase on every device.' }),
+      h('div', { class: 'btn-row' }, now,
+        h('button', {
+          class: 'btn btn-secondary', type: 'button', text: 'Turn off',
+          onClick: async () => { await turnOffSync(ctx.repo); toast('Sync turned off on this device'); ctx.rerender(); }
+        })));
+  }
+
+  const repoIn = h('input', { class: 'input', value: 'hyo93/fintrack-backups', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const tokenIn = h('input', { class: 'input mono', type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' });
+  const fr = field({ label: 'Private repository', input: repoIn });
+  const ft = field({ label: 'GitHub token', input: tokenIn, hint: 'Fine-grained token with Contents: Read and write on this repository only. Stored encrypted on this device.' });
+  const on = h('button', { class: 'btn btn-primary', type: 'button', text: 'Turn on sync' });
+  on.addEventListener('click', async () => {
+    try { await saveSyncConfig(ctx.repo, { token: tokenIn.value, repoName: repoIn.value }); } catch (e) {
+      ft.hint.textContent = e.message;
+      ft.hint.className = 'field-hint error';
+      return;
+    }
+    await run(on, 'Turn on sync');
+  });
+  return h('section', { class: 'card stack', id: 'sync' },
+    h('h2', { text: 'Sync between devices' }),
+    h('p', { class: 'small muted', text: 'Use FinTrack on your phone and computer with the same data. Everything is encrypted with your passphrase before it goes to your private GitHub repo.' }),
+    fr.el, ft.el, on);
 }
 
 async function changePassphraseFlow(ctx) {

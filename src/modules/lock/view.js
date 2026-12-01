@@ -52,7 +52,7 @@ export function renderSetup(root, { meta, onVaultCreated, onDone }) {
   const welcome = () => frame(root, 'FinTrack', 'Private, offline personal finance.',
     h('ul', { class: 'stack-sm small' },
       h('li', { text: 'Your data stays on this device, encrypted with your passphrase.' }),
-      h('li', { text: 'Nothing is sent to any server.' }),
+      h('li', { text: 'Nothing is sent anywhere unless you turn on sync, which stores only encrypted data in your own private GitHub repo.' }),
       h('li', { text: 'Move data between devices with encrypted backup files.' })),
     h('button', { class: 'btn btn-primary btn-block', type: 'button', text: 'Set up FinTrack', onClick: () => choosePassphrase() }),
     h('button', { class: 'btn btn-secondary btn-block', type: 'button', text: 'Restore from a backup', onClick: () => restoreScreen() }));
