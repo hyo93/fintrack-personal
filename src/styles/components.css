@@ -51,20 +51,21 @@
   .sidebar {
     display: flex; flex-direction: column; gap: var(--s1);
     position: sticky; top: 0; height: 100dvh;
+    overflow-y: auto; overscroll-behavior: contain; /* short laptop screens: Settings and Lock stay reachable */
     padding: var(--s4) var(--s3);
     background: var(--surface);
     border-right: 1px solid var(--border);
   }
-  .sidebar .brand { padding: var(--s2) var(--s2) var(--s4); }
+  .sidebar .brand { padding: var(--s2) var(--s2) var(--s3); }
   .sidebar a.nav {
     display: flex; align-items: center; gap: var(--s3);
-    min-height: 40px; padding: 0 var(--s3);
+    min-height: 36px; flex-shrink: 0; padding: 0 var(--s3);
     border-radius: var(--r-input);
     color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
   }
   .sidebar a.nav:hover { background: var(--surface-2); color: var(--text); }
   .sidebar a.nav[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .sidebar .nav-group { margin-top: var(--s4); padding: 0 var(--s3); font-size: var(--fs-xs); color: var(--text-2); }
+  .sidebar .nav-group { margin-top: var(--s3); padding: 0 var(--s3); font-size: var(--fs-xs); color: var(--text-2); }
   .sidebar .spacer { flex: 1; }
 }
 

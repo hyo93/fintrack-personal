@@ -49,5 +49,7 @@ export function renderShell(root, { route, title, onLock, showAdd = true, addHre
       PRIMARY.map(([id, label, ic]) =>
         h('a', { href: `#/${id}`, 'aria-current': id === route || (id === 'more' && isSecondary(route)) ? 'page' : null }, icon(ic), h('span', { text: label }))))
   ));
+  // The sidebar is redrawn on every page: keep the current item in view when it scrolls.
+  root.querySelector('.sidebar [aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
   return main;
 }

@@ -24,7 +24,7 @@ import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
 import { startAutoSync } from './modules/sync/service.js';
 
-export const APP_VERSION = '1.7.2';
+export const APP_VERSION = '1.7.3';
 
 const ROUTES = {
   home: renderHome,

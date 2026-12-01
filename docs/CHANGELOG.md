@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3 — 2026-12-01
+
+- Computer: the side menu scrolls on its own and is a little more compact, so Settings and Lock are reachable on shorter screens; the current page stays in view.
+
 ## 1.7.2 — 2026-12-01
 
 - Sync also checks every minute while the app is on screen, so a computer left open picks up phone entries without Sync now. It downloads and merges only when the synced file has changed.
