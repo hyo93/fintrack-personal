@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2 — 2026-12-01
+
+- Fix: Pay on a loan in Commitments no longer says “Card payments must go to a credit card account”. The app picks loan or card payment from the account being paid.
+
 ## 1.4.1 — 2026-12-01
 
 - Commitments: Pay / Paid is back (owner request). Pay opens the payment pre-filled with the planned amount; change it to what you actually paid. Paid shows that confirmed amount for this month, and the header shows how many loans and bills are paid and how much is confirmed.

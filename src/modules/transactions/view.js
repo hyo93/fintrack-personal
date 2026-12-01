@@ -119,7 +119,7 @@ function renderForm(main, ctx, id) {
   const template = q.get('template') ? repo.get('recurringTemplates', q.get('template')) : null;
   const base = existing?.entry || template?.transactionTemplate || {};
   const state = {
-    type: base.type || (q.get('type') === 'debt' ? 'card_payment' : q.get('type')) || 'expense',
+    type: base.type || (q.get('type') === 'debt' ? (isLoan(lk.accounts.get(q.get('to'))) ? 'loan_payment' : 'card_payment') : q.get('type')) || 'expense',
     date: existing?.date || q.get('due') || todayISO(),
     accountId: (existing && base.accountId) || [base.accountId, q.get('account'), lastAccount()].find(usable) || [...lk.accounts.values()].find((a) => !a.archived)?.id,
     toAccountId: base.toAccountId || q.get('to') || '',
@@ -378,16 +378,18 @@ function renderForm(main, ctx, id) {
   function entry() {
     const isTransfer = state.type === 'transfer' || isDebtType(state.type);
     const lines = state.split ? state.lines.filter((l) => l.categoryId || l.amountMinor) : [{ ...state.lines[0], amountMinor: state.amount }];
+    // Paying a debt: the account it goes to decides card vs loan, so the owner never has to.
+    const type = isDebtType(state.type) ? (isLoan(lk.accounts.get(state.toAccountId)) ? 'loan_payment' : 'card_payment') : state.type;
     return {
       id: existing?.id,
-      type: state.type,
+      type,
       date: state.date,
       accountId: state.accountId,
       description: state.description,
       notes: state.notes,
       clientRequestId,
       ...(isTransfer
-        ? { toAccountId: state.toAccountId, amountMinor: state.amount, toAmountMinor: state.toAmount, ...(state.type === 'loan_payment' ? { interestMinor: state.interest || 0 } : {}) }
+        ? { toAccountId: state.toAccountId, amountMinor: state.amount, toAmountMinor: state.toAmount, ...(type === 'loan_payment' ? { interestMinor: state.interest || 0 } : {}) }
         : { lines }),
       ...(template ? { recurringTemplateId: template.id, recurringDueDate: q.get('due') } : {})
     };

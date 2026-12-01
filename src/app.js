@@ -23,7 +23,7 @@ import { renderCommitments } from './modules/commitments/view.js';
 import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
 
-export const APP_VERSION = '1.4.1';
+export const APP_VERSION = '1.4.2';
 
 const ROUTES = {
   home: renderHome,
