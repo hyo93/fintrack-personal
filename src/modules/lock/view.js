@@ -3,7 +3,7 @@ import { h, mount, icon, field, busy } from '../../components/dom.js';
 import { confirmDialog } from '../../components/feedback.js';
 import { passphraseStrength, generateRecoveryKey } from '../../security/crypto.js';
 import { createVault, unlock, changePassphrase } from '../../security/vault.js';
-import { restoreFlow } from '../backup/dialogs.js';
+import { previewRestore, applyRestore } from '../backup/service.js';
 
 function frame(root, title, subtitle, ...body) {
   mount(root, h('main', { class: 'lock' },
@@ -47,7 +47,6 @@ function passphraseForm({ submitLabel, onSubmit, intro }) {
 
 // onVaultCreated(key) must start the session and return ctx; onDone() opens the app.
 export function renderSetup(root, { meta, onVaultCreated, onDone }) {
-  let mode = 'new';
   let passphrase = '';
 
   const welcome = () => frame(root, 'FinTrack', 'Private, offline personal finance.',
@@ -55,8 +54,39 @@ export function renderSetup(root, { meta, onVaultCreated, onDone }) {
       h('li', { text: 'Your data stays on this device, encrypted with your passphrase.' }),
       h('li', { text: 'Nothing is sent to any server.' }),
       h('li', { text: 'Move data between devices with encrypted backup files.' })),
-    h('button', { class: 'btn btn-primary btn-block', type: 'button', text: 'Set up FinTrack', onClick: () => { mode = 'new'; choosePassphrase(); } }),
-    h('button', { class: 'btn btn-secondary btn-block', type: 'button', text: 'Restore from a backup', onClick: () => { mode = 'restore'; choosePassphrase(); } }));
+    h('button', { class: 'btn btn-primary btn-block', type: 'button', text: 'Set up FinTrack', onClick: () => choosePassphrase() }),
+    h('button', { class: 'btn btn-secondary btn-block', type: 'button', text: 'Restore from a backup', onClick: () => restoreScreen() }));
+
+  // Restore on a new device: the backup file and its passphrase are all it takes.
+  // That passphrase becomes this device's passphrase too, so there's only one to remember.
+  const restoreScreen = () => {
+    const file = h('input', { class: 'input', type: 'file', accept: '.json,application/json' });
+    const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+    const ff = field({ label: 'Backup file', input: file });
+    const fp = field({ label: 'Passphrase', input: pass, hint: 'The one you used for this backup. You’ll unlock the app with it too.' });
+    const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Restore' });
+    const form = h('form', { class: 'stack', novalidate: true }, ff.el, fp.el, btn);
+    form.addEventListener('submit', busy(btn, async (e) => {
+      e.preventDefault();
+      if (!file.files[0]) return setError(ff, 'Choose your .fintrack.json backup file.');
+      setError(ff, '');
+      btn.textContent = 'Restoring…';
+      let result;
+      try {
+        result = await previewRestore(await file.files[0].text(), pass.value);
+      } catch (err) {
+        btn.textContent = 'Restore';
+        return setError(fp, err.message);
+      }
+      const key = await createVault(meta, pass.value, generateRecoveryKey());
+      const ctx = await onVaultCreated(key);
+      if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+      await applyRestore(ctx, result);
+      onDone();
+    }));
+    frame(root, 'Restore from a backup', null, form,
+      h('button', { class: 'btn btn-text', type: 'button', text: 'Back', onClick: welcome }));
+  };
 
   const choosePassphrase = () => frame(root, 'Create your passphrase', 'Step 1 of 2',
     passphraseForm({
@@ -90,20 +120,12 @@ export function renderSetup(root, { meta, onVaultCreated, onDone }) {
       btn.textContent = 'Encrypting…';
       const key = await createVault(meta, passphrase, recovery);
       passphrase = '';
-      const ctx = await onVaultCreated(key);
+      await onVaultCreated(key);
       if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
-      if (mode === 'restore') return restoreStep(ctx);
       onDone();
     }));
     frame(root, 'Save your recovery key', 'Step 2 of 2', form);
   };
-
-  const restoreStep = (ctx) => frame(root, 'Restore your data', 'Your vault is ready. Now choose the backup file.',
-    h('button', {
-      class: 'btn btn-primary btn-block', type: 'button', text: 'Choose backup file',
-      onClick: async () => { if (await restoreFlow(ctx, { firstRun: true })) onDone(); }
-    }),
-    h('button', { class: 'btn btn-text', type: 'button', text: 'Skip and start empty', onClick: onDone }));
 
   welcome();
 }

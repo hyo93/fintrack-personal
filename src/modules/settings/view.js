@@ -1,8 +1,8 @@
 // Settings (UI_SPECIFICATION §3.13): security, backup & restore, data, about.
 import { h, mount, icon, field, busy } from '../../components/dom.js';
 import { modal, confirmDialog, toast } from '../../components/feedback.js';
-import { passphraseStrength } from '../../security/crypto.js';
-import { changePassphrase } from '../../security/vault.js';
+import { passphraseStrength, generateRecoveryKey } from '../../security/crypto.js';
+import { changePassphrase, resetRecoveryKey } from '../../security/vault.js';
 import { listSnapshots, restoreSnapshot } from '../../database/snapshots.js';
 import { DB_VERSION } from '../../database/schema.js';
 import { formatDateTime, formatBytes } from '../../core/format.js';
@@ -40,6 +40,7 @@ export async function renderSettings(main, ctx) {
     h('div', { class: 'field' }, h('label', { text: 'Auto-lock after inactivity' }), autoLock),
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn btn-secondary', type: 'button', text: 'Change passphrase', onClick: () => changePassphraseFlow(ctx) }),
+      h('button', { class: 'btn btn-secondary', type: 'button', text: 'New recovery key', onClick: () => recoveryKeyFlow(ctx) }),
       h('button', { class: 'btn btn-secondary', type: 'button', onClick: ctx.lock }, icon('lock'), 'Lock now')));
 
   // Backup
@@ -133,6 +134,38 @@ async function changePassphraseFlow(ctx) {
         }
       }));
       return form;
+    }
+  });
+}
+
+// Optional: a fresh recovery key, e.g. after restoring on a new device. The old one stops working.
+async function recoveryKeyFlow(ctx) {
+  await modal({
+    title: 'New recovery key',
+    build(close) {
+      const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+      const fc = field({ label: 'Your passphrase', input: cur });
+      const ok = h('button', { class: 'btn btn-primary', type: 'submit', text: 'Create key' });
+      const body = h('div', { class: 'stack' });
+      const form = h('form', { class: 'stack', novalidate: true },
+        h('p', { class: 'small muted', text: 'Unlocks this device if you forget your passphrase. Any older recovery key stops working.' }), fc.el,
+        h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-secondary', type: 'button', text: 'Cancel', onClick: () => close() }), ok));
+      form.addEventListener('submit', busy(ok, async (e) => {
+        e.preventDefault();
+        const recovery = generateRecoveryKey();
+        try {
+          await resetRecoveryKey(ctx.meta, { type: 'passphrase', value: cur.value }, recovery);
+        } catch {
+          fc.hint.textContent = 'That isn’t your passphrase.';
+          fc.hint.className = 'field-hint error';
+          return;
+        }
+        mount(body, h('p', { class: 'small', text: 'Write this down and keep it safe. It is shown only once.' }),
+          h('div', { class: 'recovery-code', text: recovery.code.replace(/-/g, ' ') }),
+          h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-primary', type: 'button', text: 'Done', onClick: () => close() })));
+      }));
+      mount(body, form);
+      return body;
     }
   });
 }

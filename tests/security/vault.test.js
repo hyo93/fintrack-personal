@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshVault, FAST } from '../helpers.js';
-import { unlock, changePassphrase, vaultExists, UnlockError } from '../../src/security/vault.js';
+import { unlock, changePassphrase, vaultExists, UnlockError, resetRecoveryKey } from '../../src/security/vault.js';
 import { encryptJson, decryptJson, passphraseStrength, generateRecoveryKey, parseRecoveryKey } from '../../src/security/crypto.js';
 
 test('correct passphrase unlocks and decrypts existing data (SEC-07)', async () => {
@@ -68,4 +68,16 @@ test('passphrase strength rule', () => {
   assert.equal(passphraseStrength('short').ok, false);
   assert.equal(passphraseStrength('twelve chars').ok, true);
   assert.equal(passphraseStrength('red fox ran far').ok, true);
+});
+
+test('new recovery key replaces the old one; data stays readable', async () => {
+  const { meta, key, passphrase, recovery } = await freshVault();
+  const box = await encryptJson(key, { note: 'kept' }, 'goals|g1');
+  const fresh = generateRecoveryKey();
+  await resetRecoveryKey(meta, { type: 'passphrase', value: passphrase }, fresh);
+  const viaNew = await unlock(meta, { type: 'recovery', value: fresh.code });
+  assert.deepEqual(await decryptJson(viaNew, box, 'goals|g1'), { note: 'kept' });
+  await assert.rejects(unlock(meta, { type: 'recovery', value: recovery.code }));
+  await unlock(meta, { type: 'passphrase', value: passphrase });
+  await assert.rejects(resetRecoveryKey(meta, { type: 'passphrase', value: 'not it at all here' }, generateRecoveryKey()));
 });

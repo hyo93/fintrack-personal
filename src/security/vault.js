@@ -97,3 +97,11 @@ export async function changePassphrase(meta, currentSecret, newPassphrase, { ite
   });
   return unwrapDek(await meta.get('wrappedDekPassphrase'), kek, false);
 }
+
+// Replaces the recovery key (e.g. after restoring on a new device, where none was shown).
+export async function resetRecoveryKey(meta, currentSecret, recovery) {
+  const dek = await unwrapWith(meta, currentSecret, true);
+  const recoverySalt = randomBytes(16);
+  const rkek = await deriveRecoveryKek(recovery.bytes, recoverySalt);
+  await meta.set({ wrappedDekRecovery: { wrapped: await wrapDek(dek, rkek), salt: toB64(recoverySalt) } });
+}

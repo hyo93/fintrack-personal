@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 — 2026-12-01
+
+- Simpler restore on a new device: Restore from a backup asks only for the file and its passphrase, then opens the app. That passphrase becomes the app passphrase; no separate setup or recovery-key step.
+- Backups use your app passphrase (asked once and checked), so there's one passphrase to remember.
+- Settings → Security: New recovery key (optional), for devices set up by restoring.
+- Now served at https://fintrack.moorebrowart.de.
+
 ## 1.5.1 — 2026-12-01
 
 - Commitments fits the phone screen: the header card no longer runs off the right edge, and each row keeps its amount box beside the name instead of below it.
