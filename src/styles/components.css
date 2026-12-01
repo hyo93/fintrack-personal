@@ -486,6 +486,7 @@ a.runway-link:hover { border-color: var(--accent); }
 .chip-state.ok { background: var(--accent-soft); color: var(--accent); }
 .chip-state.bad { background: var(--negative-soft); color: var(--negative); }
 .state-paid .commit-name { color: var(--text-2); }
+.pay-all { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); align-items: center; padding-top: var(--s2); }
 .commit-progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s2); }
 .commit-add-budget { display: grid; grid-template-columns: 1fr 110px; gap: var(--s2); padding-top: var(--s2); }
 

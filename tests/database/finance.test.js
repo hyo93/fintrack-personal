@@ -212,3 +212,27 @@ test('commitments show when each falls due: day of month, or next date for yearl
   assert.equal(dueText(by('Wifi')), 'Due 22nd');
   assert.equal(nextDueItem(st.items).label, 'Car loan');
 });
+
+test('pay all: every unpaid loan and bill this month from one account, once', async () => {
+  const fin = await import('../../src/modules/finance.js');
+  const { todayISO, monthOf } = await import('../../src/core/dates.js');
+  const { repo, bank } = await setup();
+  const m = monthOf(todayISO());
+  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000, openingDate: `${m}-01` });
+  await fin.saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000, paymentDay: 28 });
+  await saveTemplate(repo, { name: 'Parents', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-parents', amountMinor: 80_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: `${m}-01` } });
+  const other = await saveAccount(repo, { name: 'Cash', type: 'cash', currency: 'MYR', openingMinor: 0, openingDate: `${m}-01` });
+  const plan = fin.payAllPlan(repo, other.id);
+  assert.equal(plan.count, 2);
+  assert.equal(plan.total, 255_000);
+  const r = await fin.payAllCommitments(repo, other.id);
+  assert.equal(r.paid, 2);
+  assert.deepEqual(r.failed, []);
+  const st = fin.commitmentsStatus(repo);
+  assert.equal(st.paidCount, 2);
+  assert.equal(st.stillToPay, 0);
+  assert.equal(st.paidTotal, 255_000);
+  // Paid from the chosen account, and nothing left to pay a second time.
+  assert.ok(repo.all('transactions').filter((t) => t.recurringTemplateId || t.type === 'loan_payment').every((t) => t.entry.accountId === other.id));
+  assert.equal(fin.payAllPlan(repo, other.id).count, 0);
+});

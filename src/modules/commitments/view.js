@@ -8,9 +8,9 @@ import { todayISO, formatDate, formatMonth, monthOf } from '../../core/dates.js'
 import { COMMITMENT_GROUPS } from '../../core/commitments.js';
 import { stackedBar } from '../../components/chart.js';
 import {
-  lookups, commitmentsStatus, setLoanInstalment, setTemplateAmount, setBudget, setGoalPlan, saveTemplate, loanTermsFor
+  lookups, commitmentsStatus, setLoanInstalment, setTemplateAmount, setBudget, setGoalPlan, saveTemplate, loanTermsFor, payAllPlan, payAllCommitments
 } from '../finance.js';
-import { money, select, categoryOptions, progress, emptyState } from '../ui.js';
+import { money, select, accountSelect, categoryOptions, progress, emptyState } from '../ui.js';
 
 const GROUP_COLOR = { loan: 'var(--series-1)', bill: 'var(--series-2)', budget: 'var(--series-3)', saving: 'var(--series-4)' };
 const ADD = {
@@ -112,6 +112,39 @@ export function renderCommitments(main, ctx) {
   cards.forEach((c, idx) => { c.querySelector('.key-swatch').style.background = GROUP_COLOR[groupsShown[idx].kind]; });
 
   const paidRatio = st.payableCount ? st.paidCount / st.payableCount : 0;
+
+  // Pay all: choose the account once, tap, tap again to confirm.
+  const payAll = () => {
+    if (!st.stillToPay) return null;
+    const PAY_KEY = 'fintrack.payAllAccount';
+    let saved = null;
+    try { saved = localStorage.getItem(PAY_KEY); } catch { /* storage may be blocked */ }
+    const payFroms = st.items.filter((i) => i.source.type === 'loan').map((i) => loanTermsFor(repo, i.source.id)?.paymentAccountId).filter(Boolean);
+    const usable = (a) => a && !a.archived && a.class === 'asset' && ['bank', 'cash', 'ewallet'].includes(a.type);
+    const start = [saved, payFroms[0]].find((id) => usable(lk.accounts.get(id))) || '';
+    const from = accountSelect(lk.accounts, start, { filter: usable, placeholder: 'Pay from…', 'aria-label': 'Pay all from account' });
+    const btn = h('button', { class: 'btn btn-primary', type: 'button' });
+    const note = h('span', { class: 'tx-sub' });
+    let armed = false;
+    const draw = () => {
+      const plan = from.value ? payAllPlan(repo, from.value, today) : null;
+      btn.disabled = !plan?.count;
+      btn.textContent = !plan ? 'Pay all' : armed ? `Confirm: pay ${fmt(plan.total)}` : `Pay all ${plan.count} · ${fmt(plan.total)}`;
+      note.textContent = plan?.skipped.length ? `Pay these one by one (other currency): ${plan.skipped.join(', ')}` : '';
+    };
+    from.addEventListener('change', () => { armed = false; try { localStorage.setItem(PAY_KEY, from.value); } catch { /* ignore */ } draw(); });
+    btn.addEventListener('click', async () => {
+      if (!armed) { armed = true; draw(); return; }
+      btn.disabled = true;
+      try {
+        const r = await payAllCommitments(repo, from.value, today);
+        toast(r.failed.length ? `Paid ${r.paid}; ${r.failed.length} couldn’t be paid: ${r.failed[0]}` : `Paid ${r.paid} · ${fmt(r.total)}`, r.failed.length ? { type: 'error' } : {});
+        ctx.rerender();
+      } catch (e) { toast(e.message, { type: 'error' }); armed = false; draw(); }
+    });
+    draw();
+    return h('div', { class: 'stack-sm' }, h('div', { class: 'pay-all' }, from, btn), note);
+  };
   mount(main, h('div', { class: 'stack' },
     h('section', { class: 'card commit-hero' },
       h('div', { class: 'row-between' },
@@ -121,10 +154,11 @@ export function renderCommitments(main, ctx) {
       st.total > 0 && stackedBar({ segments: groupsShown.filter((g) => g.total).map((g) => ({ label: COMMITMENT_GROUPS[g.kind], value: g.total, color: GROUP_COLOR[g.kind] })), format: fmt, ariaLabel: 'Monthly commitments by group' }),
       st.payableCount > 0 && h('div', { class: 'stack-sm' },
         progress(paidRatio, 'ok'),
-        h('span', { class: 'tx-sub', text: `${st.paidCount} of ${st.payableCount} loans and bills paid this month${st.paidTotal ? ` · ${fmt(st.paidTotal)} confirmed` : ''}` }))),
+        h('span', { class: 'tx-sub', text: `${st.paidCount} of ${st.payableCount} loans and bills paid this month${st.paidTotal ? ` · ${fmt(st.paidTotal)} confirmed` : ''}` })),
+      payAll()),
     !st.total && emptyState({ ic: 'repeat', title: 'Nothing committed yet', body: 'Add your loans with their monthly instalment, your fixed bills, a budget for food and household, and any monthly savings plan.' }),
     ...cards,
-    h('p', { class: 'field-hint', text: 'Tap Pay to record this month’s payment with the amount you actually paid. Change an amount and it’s saved straight away. Loan instalments live on the loan, bills under Recurring, budgets per month, savings plans on each goal, so nothing is counted twice. Future plans (e.g. baby costs from May 2027) appear here once they start.' })));
+    h('p', { class: 'field-hint', text: 'Tap Pay to record one payment with the amount you actually paid, or Pay all to pay every loan and bill left this month at the planned amounts (change any later under Transactions). Change an amount and it’s saved straight away. Loan instalments live on the loan, bills under Recurring, budgets per month, savings plans on each goal, so nothing is counted twice. Future plans (e.g. baby costs from May 2027) appear here once they start.' })));
 }
 
 

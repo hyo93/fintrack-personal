@@ -933,6 +933,46 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
   };
 }
 
+// One tap: pay every unpaid loan and bill this month from one account, at the planned amounts.
+// Items in another currency than that account are left for the owner to pay one by one.
+export function payAllPlan(repo, accountId, today = todayISO()) {
+  const acc = repo.get('accounts', accountId);
+  const month = monthOf(today);
+  const entries = [];
+  const skipped = [];
+  let total = 0;
+  for (const i of commitmentsStatus(repo, today).items) {
+    if (!(i.state === 'due' || i.state === 'overdue') || !['loan', 'template'].includes(i.source.type)) continue;
+    if (i.source.type === 'loan') {
+      const loan = repo.get('accounts', i.source.id);
+      const terms = loanTermsFor(repo, i.source.id);
+      if (!terms?.instalmentMinor || loan?.currency !== acc?.currency) { skipped.push(i.label); continue; }
+      entries.push({ type: 'loan_payment', date: today, accountId, toAccountId: loan.id, amountMinor: terms.instalmentMinor, interestMinor: suggestLoanInterest(repo, loan.id, today) });
+      total += i.amount;
+    } else {
+      const t = i.template;
+      const e = t?.transactionTemplate;
+      if (!e || repo.get('accounts', e.accountId)?.currency !== acc?.currency || e.toAccountId === accountId) { skipped.push(i.label); continue; }
+      const done = new Set(repo.all('transactions').filter((x) => isLive(x) && x.recurringTemplateId === t.id).map((x) => x.recurringDueDate));
+      for (const d of occurrences(t.schedule, `${month}-01`, dayInMonth(month, 31)).filter((d) => !(t.skippedDates || []).includes(d) && !done.has(d))) {
+        entries.push({ ...e, date: d < today ? d : today, accountId, recurringTemplateId: t.id, recurringDueDate: d });
+      }
+      total += i.toPay;
+    }
+  }
+  return { entries, skipped, total, count: entries.length };
+}
+
+export async function payAllCommitments(repo, accountId, today = todayISO()) {
+  if (!repo.get('accounts', accountId)) throw new LedgerError('Choose the account to pay from');
+  const plan = payAllPlan(repo, accountId, today);
+  const failed = [];
+  for (const e of plan.entries) {
+    try { await saveTransaction(repo, { ...e, clientRequestId: globalThis.crypto.randomUUID() }); } catch (err) { failed.push(err.message); }
+  }
+  return { paid: plan.entries.length - failed.length, failed, skipped: plan.skipped, total: plan.total };
+}
+
 export async function setLoanInstalment(repo, accountId, instalmentMinor) {
   if (!Number.isSafeInteger(instalmentMinor) || instalmentMinor < 0) throw new LedgerError('Enter the monthly instalment');
   return saveLoanTerms(repo, accountId, { ...(loanTermsFor(repo, accountId) || {}), instalmentMinor });

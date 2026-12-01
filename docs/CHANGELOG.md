@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 — 2026-12-01
+
+- Commitments: Pay all. Choose the account once, tap Pay all, then tap again to confirm; every unpaid loan and bill this month is recorded at its planned amount from that account. Items in another currency are listed to pay one by one. The account is remembered on this device.
+
 ## 1.4.2 — 2026-12-01
 
 - Fix: Pay on a loan in Commitments no longer says “Card payments must go to a credit card account”. The app picks loan or card payment from the account being paid.
