@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 — 2026-12-01
+
+- Commitments: Pay / Paid is back (owner request). Pay opens the payment pre-filled with the planned amount; change it to what you actually paid. Paid shows that confirmed amount for this month, and the header shows how many loans and bills are paid and how much is confirmed.
+- Home commitments tile shows paid this month again.
+
 ## [Unreleased]
 
 ## [1.4.0] — 2026-11-30

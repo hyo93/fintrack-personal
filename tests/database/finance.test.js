@@ -163,6 +163,15 @@ test('commitments status: paid, due, budget spent; inline edits', async () => {
   assert.equal(st.items.find((i) => i.source.type === 'loan').state, 'paid');
   assert.equal(st.items.find((i) => i.source.type === 'budget').paid, 30_000);
   assert.equal(st.stillToPay, 80_000);
+  // Paid shows what was actually confirmed, not the planned amount.
+  await saveTransaction(repo, { type: 'expense', date: todayISO(), accountId: bank.id, lines: [{ categoryId: 'cat-parents', amountMinor: 85_000 }], recurringTemplateId: bill.id, recurringDueDate: `${monthOf(todayISO())}-01`, clientRequestId: 'pp' });
+  st = fin.commitmentsStatus(repo);
+  assert.equal(st.items.find((i) => i.source.type === 'loan').paid, 175_000);
+  assert.equal(st.items.find((i) => i.source.type === 'template').state, 'paid');
+  assert.equal(st.items.find((i) => i.source.type === 'template').paid, 85_000);
+  assert.equal(st.paidCount, 2);
+  assert.equal(st.paidTotal, 260_000);
+  assert.equal(st.stillToPay, 0);
   await fin.setLoanInstalment(repo, loan.id, 180_000);
   await fin.setTemplateAmount(repo, bill.id, 90_000);
   assert.equal(fin.commitmentsFor(repo).total, 180_000 + 90_000 + 200_000);
@@ -189,9 +198,9 @@ test('commitments show when each falls due: day of month, or next date for yearl
   const { dueText, nextDueItem } = await import('../../src/modules/commitments/view.js');
   const { todayISO, monthOf } = await import('../../src/core/dates.js');
   const { repo, bank } = await setup();
-  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000 });
+  const loan = await saveAccount(repo, { name: 'Car loan', type: 'car_loan', currency: 'MYR', openingMinor: 6_000_000, openingDate: '2026-11-01' });
   await fin.saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000, paymentDay: 3 });
-  await saveTemplate(repo, { name: 'Wifi', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-utilities', amountMinor: 15_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 22, startDate: `${monthOf(todayISO())}-22` } });
+  await saveTemplate(repo, { name: 'Wifi', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-utilities', amountMinor: 15_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 22, startDate: '2026-11-22' } });
   await saveTemplate(repo, { name: 'Insurance', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-insurance', amountMinor: 120_000 }] }, schedule: { freq: 'yearly', interval: 1, dayOfMonth: 1, startDate: '2027-03-01' } });
   const st = fin.commitmentsStatus(repo, '2026-11-30');
   const by = (l) => st.items.find((i) => i.label === l);

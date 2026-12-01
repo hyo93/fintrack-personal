@@ -125,7 +125,7 @@ function renderForm(main, ctx, id) {
     toAccountId: base.toAccountId || q.get('to') || '',
     interest: base.interestMinor ?? null,
     interestTouched: base.interestMinor != null && Boolean(existing),
-    amount: base.amountMinor != null ? Math.abs(base.amountMinor) : null,
+    amount: base.amountMinor != null ? Math.abs(base.amountMinor) : Number(q.get('amount')) > 0 ? Number(q.get('amount')) : null,
     toAmount: base.toAmountMinor ?? null,
     lines: (base.lines || []).map((l) => ({ ...l })),
     description: existing?.description ?? template?.transactionTemplate?.description ?? '',

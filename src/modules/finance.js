@@ -867,6 +867,9 @@ export function debtPaidThisYear(repo, today = todayISO()) {
 }
 
 // Commitments page: each commitment with this month's status (paid / due / spent so far).
+// What left the paying account (MYR base), splits and loan interest included.
+const paidAmount = (t) => t.postings.filter((p) => p.amountMinor < 0).reduce((s, p) => s + Math.abs(p.baseAmountMinor || 0), 0);
+
 export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(repo, today)) {
   const { accounts, toBase } = lookups(repo);
   const month = monthOf(today);
@@ -888,7 +891,7 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
       if (i.source.type === 'loan') {
         const terms = loanTermsFor(repo, i.source.id);
         const pays = txs.filter((t) => t.type === 'loan_payment' && t.entry?.toAccountId === i.source.id);
-        it.paid = pays.reduce((s, t) => s + Math.abs(t.postings.find((p) => p.amountMinor < 0)?.baseAmountMinor || 0), 0);
+        it.paid = pays.reduce((s, t) => s + paidAmount(t), 0);
         it.dueDate = terms?.paymentDay ? dayInMonth(month, terms.paymentDay) : null;
         it.dueDay = terms?.paymentDay || null;
         it.nextDue = it.dueDate ? (it.dueDate >= today ? it.dueDate : dayInMonth(addMonths(month, 1), terms.paymentDay)) : null;
@@ -897,11 +900,12 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
         const t = templates.get(i.source.id);
         // Skipped dates don't count; amounts are the real bill per occurrence (yearly bills in full when due).
         const dates = t ? occurrences(t.schedule, `${month}-01`, dayInMonth(month, 31)).filter((d) => !(t.skippedDates || []).includes(d)) : [];
-        const done = dates.filter((d) => txs.some((x) => x.recurringTemplateId === t.id && x.recurringDueDate === d));
+        const confirmed = t ? txs.filter((x) => x.recurringTemplateId === t.id && dates.includes(x.recurringDueDate)) : [];
+        const done = dates.filter((d) => confirmed.some((x) => x.recurringDueDate === d));
         const each = t ? occurrenceBase(t) : 0;
         it.dueDate = dates.find((d) => !done.includes(d)) || dates[0] || null;
         it.state = !dates.length ? 'none' : done.length === dates.length ? 'paid' : it.dueDate < today ? 'overdue' : 'due';
-        it.paid = done.length * each;
+        it.paid = confirmed.reduce((sum, x) => sum + paidAmount(x), 0); // the amount actually confirmed, not the template's
         it.toPay = (dates.length - done.length) * each;
         it.template = t;
         if (t) {
@@ -923,6 +927,7 @@ export function commitmentsStatus(repo, today = todayISO(), c = commitmentsFor(r
   return {
     ...c, items,
     paidCount: payable.filter((i) => i.state === 'paid').length,
+    paidTotal: payable.reduce((s, i) => s + i.paid, 0),
     payableCount: payable.length,
     stillToPay: payable.filter((i) => i.state !== 'paid').reduce((s, i) => s + (i.toPay ?? i.amount), 0)
   };

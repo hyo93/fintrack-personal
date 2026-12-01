@@ -10,7 +10,6 @@ import { runwayGauge, reserveMeter, cashCurve, workTimeline } from '../component
 import { compact, stackedBar } from '../components/chart.js';
 import { monthEnd } from '../core/reports.js';
 import { runwayText } from './forecast/view.js';
-import { nextDueItem } from './commitments/view.js';
 import { money, txRow, progress } from './ui.js';
 import { monthlySummary } from '../core/summary.js';
 import { dueItems } from '../core/recurring.js';
@@ -189,7 +188,7 @@ function commitmentsTile(st, fmt) {
   return tile('t-commit', '#/commitments', 'Monthly commitments',
     h('div', { class: 'tile-big amount', text: st.total ? fmt(st.total) : '—' }),
     st.total > 0 && stackedBar({ segments: st.groups.map((g) => ({ label: g.label.split(' ')[0], value: g.total, color: COLORS[g.kind] })), format: fmt, ariaLabel: `Monthly commitments ${fmt(st.total)}: ${st.groups.map((g) => `${g.label} ${fmt(g.total)}`).join(', ')}` }),
-    (() => { const n = nextDueItem(st.items); return n && h('p', { class: 'tx-sub', text: `Next due: ${n.label} · ${formatDate(n.nextDue, { day: 'numeric', month: 'short' })}` }); })());
+    st.payableCount > 0 && h('p', { class: 'tx-sub', text: `${st.paidCount}/${st.payableCount} paid this month${st.stillToPay ? ` · ${fmt(st.stillToPay)} to go` : ''}` }));
 }
 
 function netWorthTile(repo, p, fmt, today) {
