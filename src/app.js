@@ -24,7 +24,7 @@ import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
 import { startAutoSync } from './modules/sync/service.js';
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.7.1';
 
 const ROUTES = {
   home: renderHome,
@@ -200,19 +200,22 @@ function registerServiceWorker() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (userRequestedReload) location.reload();
   });
+  // Only prompt when replacing an existing version; never reload mid-entry.
+  const offer = (worker) => {
+    if (!worker || !navigator.serviceWorker.controller) return;
+    toast('A new version of FinTrack is ready.', {
+      timeout: 0,
+      action: { label: 'Reload', fn: () => { userRequestedReload = true; worker.postMessage('SKIP_WAITING'); } }
+    });
+  };
   navigator.serviceWorker.register('service-worker.js').then((reg) => {
+    offer(reg.waiting); // downloaded earlier but never applied
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
-      worker.addEventListener('statechange', () => {
-        // Only prompt when replacing an existing version; never reload mid-entry.
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          toast('A new version of FinTrack is ready.', {
-            timeout: 0,
-            action: { label: 'Reload', fn: () => { userRequestedReload = true; worker.postMessage('SKIP_WAITING'); } }
-          });
-        }
-      });
+      worker.addEventListener('statechange', () => { if (worker.state === 'installed') offer(worker); });
     });
+    // A home-screen app can stay open for days: look for updates whenever it comes back to the front.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch((e) => console.warn('Service worker registration failed', e));
 }
 

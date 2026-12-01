@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 — 2026-12-01
+
+- Fix: updates that finished downloading earlier now show the Reload prompt on next open, and the app checks for updates whenever it comes back to the front.
+
 ## 1.7.0 — 2026-12-01
 
 - Sync between devices (opt-in, Settings → Sync between devices). Data is encrypted with the app passphrase and stored as `sync/fintrack-sync.json` in the owner's private GitHub repo, using a fine-grained token kept encrypted on each device. Syncs on unlock, a few seconds after each change, on returning to the app and when back online. Records merge one by one: the newer copy wins and deletes carry over. A local snapshot is taken before a device's first sync.
