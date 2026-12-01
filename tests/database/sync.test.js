@@ -56,6 +56,13 @@ test('sync: phone uploads, computer receives; edits and deletes flow both ways; 
   assert.ok(phone.repo.get('transactions', pcTx.id));
   assert.equal(pc.repo.get('transactions', tx.id).deleted, true);
   assert.equal((await pc.sync()).pushed, false); // nothing new: no upload
+  // Periodic check: unchanged file is skipped; a new phone entry is picked up.
+  const quick = () => syncNow(pc, { fetchImpl: gh.fetchImpl, iterations: FAST, ifChanged: true });
+  assert.deepEqual(await quick(), { pulled: 0, pushed: false });
+  const late = await saveTransaction(phone.repo, { type: 'expense', date: '2026-11-13', accountId: bank.id, lines: [{ categoryId: 'cat-groceries', amountMinor: 3_000 }], clientRequestId: 'c' });
+  await phone.sync();
+  assert.ok((await quick()).pulled > 0);
+  assert.ok(pc.repo.get('transactions', late.id));
 });
 
 test('sync: bad token and different passphrase give clear errors', async () => {

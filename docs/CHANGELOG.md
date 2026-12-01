@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2 — 2026-12-01
+
+- Sync also checks every minute while the app is on screen, so a computer left open picks up phone entries without Sync now. It downloads and merges only when the synced file has changed.
+
 ## 1.7.1 — 2026-12-01
 
 - Fix: updates that finished downloading earlier now show the Reload prompt on next open, and the app checks for updates whenever it comes back to the front.

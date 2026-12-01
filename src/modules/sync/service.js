@@ -70,7 +70,8 @@ async function download(cfg, fetchImpl) {
 
 async function upload(cfg, text, sha, fetchImpl) {
   const body = JSON.stringify({ message: 'FinTrack sync', content: btoa(text), ...(sha ? { sha } : {}) });
-  await check(await fetchImpl(url(cfg), { method: 'PUT', headers: { ...headers(cfg), 'Content-Type': 'application/json' }, body }));
+  const res = await check(await fetchImpl(url(cfg), { method: 'PUT', headers: { ...headers(cfg), 'Content-Type': 'application/json' }, body }));
+  return (await res.json().catch(() => null))?.content?.sha || null;
 }
 
 let running = null;
@@ -82,7 +83,7 @@ export function syncNow(ctx, opts = {}) {
   return running;
 }
 
-async function doSync(ctx, { fetchImpl = globalThis.fetch.bind(globalThis), now = () => new Date(), iterations } = {}) {
+async function doSync(ctx, { fetchImpl = globalThis.fetch.bind(globalThis), now = () => new Date(), iterations, ifChanged = false } = {}) {
   const cfg = syncConfig(ctx.repo);
   if (!cfg) throw new SyncError('Sync is off.');
   const passphrase = ctx.sessionPassphrase;
@@ -90,7 +91,10 @@ async function doSync(ctx, { fetchImpl = globalThis.fetch.bind(globalThis), now 
   try {
     for (let attempt = 0; ; attempt++) {
       const remote = await download(cfg, fetchImpl);
+      // Periodic check with nothing new here: skip the decrypt/merge when the file hasn't changed either.
+      if (ifChanged && remote && remote.sha === await ctx.meta.get('lastSyncSha')) return { pulled: 0, pushed: false };
       let pulled = 0;
+      let sha = remote?.sha || null;
       let push = !remote;
       if (remote) {
         let r;
@@ -107,12 +111,12 @@ async function doSync(ctx, { fetchImpl = globalThis.fetch.bind(globalThis), now 
       }
       if (push) {
         const file = await createBackup(strip(ctx.repo.exportData()), { passphrase, appVersion: ctx.appVersion, schemaVersion: DATA_VERSION, now, ...(iterations ? { iterations } : {}) });
-        try { await upload(cfg, JSON.stringify(file), remote?.sha, fetchImpl); } catch (e) {
+        try { sha = await upload(cfg, JSON.stringify(file), remote?.sha, fetchImpl); } catch (e) {
           if (e instanceof Conflict && attempt < 2) continue; // the other device synced in between: merge again
           throw e;
         }
       }
-      await ctx.meta.set({ lastSyncedAt: now().toISOString(), syncError: null });
+      await ctx.meta.set({ lastSyncedAt: now().toISOString(), syncError: null, lastSyncSha: sha });
       return { pulled, pushed: push };
     }
   } catch (e) {
@@ -122,20 +126,25 @@ async function doSync(ctx, { fetchImpl = globalThis.fetch.bind(globalThis), now 
   }
 }
 
-// Syncs on unlock, a few seconds after changes, when the app comes back to the front, and when back online.
-export function startAutoSync(ctx, { delayMs = 8000, onPulled = () => {} } = {}) {
+// Syncs on unlock, a few seconds after changes, when the app comes back to the front, when back online,
+// and every minute while it's on screen (so a computer left open picks up phone entries).
+export function startAutoSync(ctx, { delayMs = 8000, pollMs = 60_000, onPulled = () => {} } = {}) {
   const repo = ctx.repo;
   let timer = null;
+  let dirty = true;
   const run = async () => {
     timer = null;
     if (ctx.repo !== repo || !syncConfig(repo) || navigator.onLine === false) return;
+    const wasDirty = dirty;
+    dirty = false;
     try {
-      const r = await syncNow(ctx);
+      const r = await syncNow(ctx, { ifChanged: !wasDirty });
       if (r.pulled && ctx.repo === repo) onPulled(r);
-    } catch { /* shown in Settings → Sync */ }
+    } catch { dirty ||= wasDirty; /* error shown in Settings → Sync */ }
   };
   const soon = (ms = delayMs) => { clearTimeout(timer); timer = setTimeout(run, ms); };
-  const offChange = repo.on(() => { if (!running) soon(); });
+  const offChange = repo.on(() => { if (!running) { dirty = true; soon(); } });
+  const poll = setInterval(() => { if (document.visibilityState === 'visible' && !timer) run(); }, pollMs);
   const onVisible = () => { if (document.visibilityState === 'visible') soon(500); };
   const onOnline = () => soon(500);
   document.addEventListener('visibilitychange', onVisible);
@@ -143,6 +152,7 @@ export function startAutoSync(ctx, { delayMs = 8000, onPulled = () => {} } = {})
   soon(300);
   return () => {
     clearTimeout(timer);
+    clearInterval(poll);
     offChange();
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('online', onOnline);
