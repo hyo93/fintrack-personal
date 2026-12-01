@@ -222,6 +222,8 @@ test('pay all: every unpaid loan and bill this month from one account, once', as
   await fin.saveLoanTerms(repo, loan.id, { annualRatePct: '2.8', instalmentMinor: 175_000, paymentDay: 28 });
   await saveTemplate(repo, { name: 'Parents', entry: { type: 'expense', accountId: bank.id, lines: [{ categoryId: 'cat-parents', amountMinor: 80_000 }] }, schedule: { freq: 'monthly', interval: 1, dayOfMonth: 1, startDate: `${m}-01` } });
   const other = await saveAccount(repo, { name: 'Cash', type: 'cash', currency: 'MYR', openingMinor: 0, openingDate: `${m}-01` });
+  assert.equal(fin.payAllPlan(repo, other.id, undefined, { only: 'template' }).total, 80_000);
+  assert.equal(fin.payAllPlan(repo, other.id, undefined, { only: 'loan' }).total, 175_000);
   const plan = fin.payAllPlan(repo, other.id);
   assert.equal(plan.count, 2);
   assert.equal(plan.total, 255_000);

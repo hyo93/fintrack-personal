@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1 — 2026-12-01
+
+- Commitments fits the phone screen: the header card no longer runs off the right edge, and each row keeps its amount box beside the name instead of below it.
+- Pay all bills and Pay all loans buttons on their own cards, using the account chosen at the top.
+
 ## 1.5.0 — 2026-12-01
 
 - Commitments: Pay all. Choose the account once, tap Pay all, then tap again to confirm; every unpaid loan and bill this month is recorded at its planned amount from that account. Items in another currency are listed to pay one by one. The account is remembered on this device.

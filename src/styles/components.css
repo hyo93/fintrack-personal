@@ -478,15 +478,26 @@ a.runway-link:hover { border-color: var(--accent); }
 .commit-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .commit-row-item { padding: var(--s2) 0; border-top: 1px solid var(--border); display: grid; gap: var(--s1); }
 .commit-row-item:first-child { border-top: 0; }
-.commit-main { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.commit-name { min-width: 120px; font-size: var(--fs-sm); font-weight: 550; }
-.commit-amount { width: 110px; min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; padding: 6px 10px; }
+/* Name and status stacked on the left, amount box on the right: fits a phone without wrapping. */
+.commit-main { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--s2); row-gap: 4px; align-items: center; }
+.commit-name { grid-column: 1; font-size: var(--fs-sm); font-weight: 550; overflow-wrap: anywhere; }
+.commit-status { grid-column: 1; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; min-width: 0; }
+.commit-status:empty { display: none; }
+.commit-status .btn-text { min-height: 32px; padding: 0 var(--s1); }
+.commit-main > .commit-amount, .commit-main > .amount { grid-column: 2; grid-row: 1 / span 2; }
+.commit-main > .icon-btn { grid-column: 3; grid-row: 1 / span 2; }
+.commit-left { font-size: var(--fs-sm); color: var(--text-2); }
+.commit-hero, .commit-group-card { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.commit-hero .tx-sub { white-space: normal; }
+.commit-amount { width: 104px; min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; padding: 6px 10px; }
 .chip-state { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-2); padding: 2px 8px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
 .chip-state .icon { width: 12px; height: 12px; }
 .chip-state.ok { background: var(--accent-soft); color: var(--accent); }
 .chip-state.bad { background: var(--negative-soft); color: var(--negative); }
 .state-paid .commit-name { color: var(--text-2); }
-.pay-all { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); align-items: center; padding-top: var(--s2); }
+.pay-all { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: center; padding-top: var(--s2); }
+.pay-all select { min-width: 0; width: 100%; }
+.pay-group { justify-self: stretch; }
 .commit-progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s2); }
 .commit-add-budget { display: grid; grid-template-columns: 1fr 110px; gap: var(--s2); padding-top: var(--s2); }
 
