@@ -79,7 +79,7 @@ export function renderSetup(root, { meta, onVaultCreated, onDone }) {
         return setError(fp, err.message);
       }
       const key = await createVault(meta, pass.value, generateRecoveryKey());
-      const ctx = await onVaultCreated(key);
+      const ctx = await onVaultCreated(key, pass.value);
       if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
       await applyRestore(ctx, result);
       onDone();
@@ -119,8 +119,8 @@ export function renderSetup(root, { meta, onVaultCreated, onDone }) {
       if (typed.value.trim().toUpperCase() !== last4) return setError(ft, 'That doesn\'t match the end of your key.');
       btn.textContent = 'Encrypting…';
       const key = await createVault(meta, passphrase, recovery);
+      await onVaultCreated(key, passphrase);
       passphrase = '';
-      await onVaultCreated(key);
       if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
       onDone();
     }));
@@ -141,7 +141,7 @@ export function renderUnlock(root, { meta, onUnlocked, onWipe }) {
       btn.textContent = 'Unlocking…';
       try {
         const key = await unlock(meta, { type: 'passphrase', value: pass.value });
-        await onUnlocked(key);
+        await onUnlocked(key, pass.value);
       } catch (err) {
         btn.textContent = 'Unlock';
         pass.select();
@@ -177,7 +177,7 @@ export function renderUnlock(root, { meta, onUnlocked, onWipe }) {
       onSubmit: async (value, btn) => {
         btn.textContent = 'Encrypting…';
         const key = await changePassphrase(meta, { type: 'recovery', value: recoveryCode }, value);
-        await onUnlocked(key);
+        await onUnlocked(key, value);
       }
     }));
 

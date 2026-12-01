@@ -126,6 +126,7 @@ async function changePassphraseFlow(ctx) {
         ok.textContent = 'Encrypting…';
         try {
           await changePassphrase(ctx.meta, { type: 'passphrase', value: cur.value }, p1.value);
+          ctx.rememberPassphrase(p1.value);
           toast('Passphrase changed. Your recovery key still works.');
           close();
         } catch {

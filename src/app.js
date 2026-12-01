@@ -23,7 +23,7 @@ import { renderCommitments } from './modules/commitments/view.js';
 import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.6.1';
 
 const ROUTES = {
   home: renderHome,
@@ -48,13 +48,16 @@ const ROUTES = {
 const TITLES = { ...Object.fromEntries([...PRIMARY, ...SECONDARY].map(([id, label]) => [id, label])), categories: 'Categories', fx: 'FX rates' };
 
 const root = document.getElementById('app');
-const state = { db: null, meta: null, repo: null, lastActivity: Date.now(), timer: null, renderSeq: 0 };
+// passphrase: kept only while unlocked, so backups and restores don't ask for it again (owner request, 2026-12-01).
+const state = { db: null, meta: null, repo: null, passphrase: null, lastActivity: Date.now(), timer: null, renderSeq: 0 };
 
 const ctx = {
   appVersion: APP_VERSION,
   get db() { return state.db; },
   get meta() { return state.meta; },
   get repo() { return state.repo; },
+  get sessionPassphrase() { return state.passphrase; },
+  rememberPassphrase(value) { state.passphrase = value; },
   lock,
   rerender: render,
   params: { path: [], query: new URLSearchParams() },
@@ -95,7 +98,8 @@ async function boot() {
   else renderSetup(root, { meta: state.meta, onVaultCreated: startSession, onDone: openApp });
 }
 
-async function startSession(key) {
+async function startSession(key, passphrase = null) {
+  state.passphrase = passphrase;
   const repo = new Repo(state.db, key);
   await repo.load();
   await runMigrations({ db: state.db, repo, meta: state.meta });
@@ -112,9 +116,9 @@ function openApp() {
 function showUnlock() {
   renderUnlock(root, {
     meta: state.meta,
-    onUnlocked: async (key) => {
+    onUnlocked: async (key, passphrase) => {
       try {
-        await startSession(key);
+        await startSession(key, passphrase);
       } catch (e) {
         return fatal('Your data could not be opened.', e);
       }
@@ -128,6 +132,7 @@ function lock({ silent = false } = {}) {
   if (!state.repo) return;
   for (const d of document.querySelectorAll('dialog')) d.close();
   state.repo = null; // drops the decrypted cache and the key reference
+  state.passphrase = null;
   clearInterval(state.timer);
   if (!silent) showUnlock();
 }

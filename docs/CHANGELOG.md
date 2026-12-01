@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 — 2026-12-01
+
+- While unlocked, Export backup and Restore no longer ask for a passphrase: the one you unlocked with is used (kept in memory only until the app locks). Restore asks only when a backup was made with a different passphrase.
+
 ## 1.6.0 — 2026-12-01
 
 - Simpler restore on a new device: Restore from a backup asks only for the file and its passphrase, then opens the app. That passphrase becomes the app passphrase; no separate setup or recovery-key step.

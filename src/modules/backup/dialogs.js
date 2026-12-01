@@ -7,7 +7,8 @@ import { exportBackup, previewRestore, applyRestore } from './service.js';
 
 export async function exportFlow(ctx) {
   // Backups use the app passphrase, so there's only one to remember (owner request, 2026-12-01).
-  const passphrase = await modal({
+  // While unlocked it's already known, so exporting is one tap.
+  const passphrase = ctx.sessionPassphrase || await modal({
     title: 'Export encrypted backup',
     build(close) {
       const p1 = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
@@ -48,10 +49,12 @@ export async function restoreFlow(ctx, { firstRun = false } = {}) {
   const result = await modal({
     title: 'Restore from backup',
     build(close) {
+      // The app passphrase is tried first; the field only appears for a backup made with a different one.
       const file = h('input', { class: 'input', type: 'file', accept: '.json,application/json' });
       const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
       const ff = field({ label: 'Backup file', input: file });
       const fp = field({ label: 'Passphrase', input: pass, hint: 'The one used for this backup.' });
+      if (ctx.sessionPassphrase) fp.el.hidden = true;
       const ok = h('button', { class: 'btn btn-primary', type: 'submit', text: 'Open backup' });
       const form = h('form', { class: 'stack', novalidate: true }, ff.el, fp.el,
         h('div', { class: 'modal-actions' },
@@ -61,9 +64,19 @@ export async function restoreFlow(ctx, { firstRun = false } = {}) {
         fp.hint.textContent = '';
         if (!file.files[0]) { ff.hint.textContent = 'Choose a .fintrack.json file.'; ff.hint.className = 'field-hint error'; return; }
         ok.textContent = 'Decrypting…';
+        const text = await file.files[0].text();
         try {
-          close(await previewRestore(await file.files[0].text(), pass.value));
+          close(await previewRestore(text, fp.el.hidden ? ctx.sessionPassphrase : pass.value));
         } catch (err) {
+          if (fp.el.hidden && /passphrase/i.test(err.message)) {
+            fp.el.hidden = false;
+            fp.hint.textContent = 'This backup was made with a different passphrase. Type that one.';
+            fp.hint.className = 'field-hint';
+            ok.textContent = 'Open backup';
+            pass.focus();
+            return;
+          }
+          fp.el.hidden = false;
           fp.hint.textContent = err.message;
           fp.hint.className = 'field-hint error';
           ok.textContent = 'Open backup';
