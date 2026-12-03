@@ -40,6 +40,7 @@ Storage: IndexedDB database `fintrack`. See [SYSTEM_ARCHITECTURE §5–6](SYSTEM
 | `contracts` | Offshore contract income records | — |
 | `goals` | Savings goals | — |
 | `goalAllocations` | Earmarks of account money to goals | — |
+| `incomePlans` | How a received payment was split (v1.8, DB version 2) | — |
 | `snapshots` | Month-end computed balances (rebuildable) | `month` |
 | `auditLog` | Append-only change history | `ts` |
 | `backups` | Automatic local encrypted snapshots (pre-migration / pre-restore) | `createdAt` |
@@ -272,6 +273,10 @@ Seed expense categories: Housing, Utilities, Groceries, Food & Dining, Transport
 ### 3.17 `goalAllocations`
 
 `{ goalId, accountId, amountMinor, currency, effectiveDate, note }`. Each row is an allocation **event**: positive allocates, negative releases. The current allocation per (goal, account) is the sum of its events. Constraint: Σ allocations on an account ≤ that account's balance (ACCOUNTING_RULES §8).
+
+### 3.17a `incomePlans` (v1.8)
+
+`{ txId|null, date, accountId, amountMinor, lines: [{ key, goalId|null, amountMinor, recommendedMinor|null, accountId, done }] }`. `key` is `living`, `emergency`, `baby`, `sinking`, `invest` or `free`. Only `emergency`, `baby`, `sinking` and `invest` lines create `goalAllocations` events (in `accountId`); `living` and `free` are labels on ordinary cash. Σ line amounts ≤ `amountMinor`. Editing or undoing a plan writes allocation/release events only, never transactions. Moving a line to another account records one transfer.
 
 ### 3.18 `snapshots`
 

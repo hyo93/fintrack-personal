@@ -30,8 +30,9 @@ export function spentOver(projection, n) {
 // Emergency reserve (owner rules, 2026-11-30): at least 3 months of survival (essential) spending, 6 preferred.
 // It's kept separate from the baby fund: money set aside for other goals doesn't count as emergency cash.
 // needMin/needTarget: what the survival projection spends over those months (bills, loans, essentials).
-export function signOffReserve({ cash, earmarked = 0, needMin, needTarget, minMonths = 3, targetMonths = 6 }) {
-  const emergencyCash = Math.max(0, cash - earmarked);
+// emergencyCash, when given, is what's set aside in the emergency fund (used once income is split by plan).
+export function signOffReserve({ cash, earmarked = 0, needMin, needTarget, minMonths = 3, targetMonths = 6, emergencyCash: set }) {
+  const emergencyCash = set ?? Math.max(0, cash - earmarked);
   const minimum = needMin;
   const target = needTarget;
   const status = emergencyCash < minimum ? 'short' : emergencyCash < target ? 'minimum' : 'comfortable';

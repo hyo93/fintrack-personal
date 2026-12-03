@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 — 2026-12-03
+
+- **Split income** (owner plan): when a payment arrives (contract payment or income into a ringgit bank, cash or e-wallet account), FinTrack recommends how to split it, with the reason for each line: living costs until the next confirmed payment (3 months if none) → emergency fund to the 3-month minimum → baby fund (what keeps it on track for the due date) → sinking funds → emergency fund to 6 months → what's left: 70% long-term investment / savings, 30% free to spend. Every amount can be changed, with the impact shown live; the total can't exceed the payment.
+- Splits set money aside for goals; they are not spending. Each line is Planned until you keep it where it is or move it to another account (recorded as a transfer). History with change and undo; transactions are never changed.
+- Home: **Cash ≠ free to spend** tile (set aside · living costs until next payment · free), with a prompt for payments not split yet. Recording a contract payment offers **Split it**.
+- Goals: new **Sinking fund** type for yearly costs (rolls to next year after the due date); **Long-term investment & savings** goal needs no target. An auto-sized emergency fund now uses the same target as the emergency reserve.
+- Once a split exists, the emergency reserve counts the emergency fund's money only, not all spare cash.
+- Database version 2 (new `incomePlans` store; existing data untouched).
+
 ## 1.7.3 — 2026-12-01
 
 - Computer: the side menu scrolls on its own and is a little more compact, so Settings and Lock are reachable on shorter screens; the current page stays in view.

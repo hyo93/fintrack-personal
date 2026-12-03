@@ -66,7 +66,9 @@ Partial payments: untick *"This settles the contract"*.
 
 - **Wealth**: net worth = what you own − what you owe. Use **Update values** monthly for EPF, property and share prices. Price changes never count as income.
 - **Investments → Record trade**: buys and sells with fees. Cost uses the weighted average. Record dividends as Income → Dividends into the brokerage account.
-- **Goals**: earmark money already in your accounts (emergency fund, baby fund). Goals never add to net worth. "Free to set aside" shows cash no goal has claimed.
+- **Goals**: earmark money already in your accounts (emergency fund, baby fund, sinking funds for yearly costs like road tax and insurance). Goals never add to net worth. "Free to set aside" shows cash no goal has claimed.
+- **Split income** (More → Split income): when a payment arrives, tap **Split it**. FinTrack recommends, in order: living costs until the next confirmed payment, emergency fund to 3 months, what keeps the baby fund on track, sinking funds, emergency fund to 6 months, then 70% long-term investment / savings and 30% free to spend. Change any line and the impact updates. Confirming sets money aside (not spending). For each line, **Keep in** the account or **Move** it to another of your accounts (a transfer). **Change amounts** or **Undo split** any time; transactions are never changed.
+- Home **Cash ≠ free to spend** shows how much of today's cash is set aside, needed for living until the next payment, and actually free.
 
 ## 7. Reports
 

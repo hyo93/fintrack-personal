@@ -507,7 +507,7 @@ a.runway-link:hover { border-color: var(--accent); }
 @media (min-width: 720px) {
   .dash { grid-template-columns: repeat(6, 1fr); }
   .t-runway, .t-reserve, .t-networth, .t-baby { grid-column: span 3; }
-  .t-status, .t-timeline, .t-month, .t-goals { grid-column: span 6; }
+  .t-status, .t-free, .t-timeline, .t-month, .t-goals { grid-column: span 6; }
   .t-curve { grid-column: span 4; }
   .t-commit { grid-column: span 2; }
 }
@@ -658,3 +658,8 @@ path.gv-bad, path.gv-warn, path.gv-good { fill: none; }
 .year-bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto 1fr auto; gap: var(--s1) var(--s3); align-items: center; }
 .year-bars li { display: contents; }
 .year-bars .yb-sub { grid-column: 2 / -1; margin-bottom: var(--s2); }
+
+/* ---------- Split income (v1.8) ---------- */
+.alloc-line .row-between { align-items: center; gap: var(--s3); }
+.alloc-line .tx-title { min-width: 0; }
+.alloc-line .commit-amount { flex: none; }

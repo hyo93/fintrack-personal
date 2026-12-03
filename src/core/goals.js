@@ -5,8 +5,9 @@ import { addMonths, monthOf, diffDays } from './dates.js';
 export const GOAL_TYPES = {
   emergency: 'Emergency fund',
   baby: 'Baby fund',
+  sinking: 'Sinking fund (yearly cost)',
   renovation: 'House renovation',
-  investment: 'Investment fund',
+  investment: 'Long-term investment & savings',
   general: 'General savings'
 };
 
@@ -25,11 +26,21 @@ export function allocationTotals(allocations, { asOf } = {}) {
 
 const ceilDiv = (a, b) => Math.ceil(a / b);
 
+// A sinking fund's cost comes round every year: once its date has passed, the next one counts.
+export function nextDue(date, today) {
+  if (!date || date >= today) return date;
+  let y = Number(today.slice(0, 4));
+  const md = date.slice(5) === '02-29' ? '02-28' : date.slice(5);
+  if (`${y}-${md}` < today) y++;
+  return `${y}-${md}`;
+}
+
 /*
  inputs: { goals, allocations, accounts (Map), accountValues (Map accountId -> native value today),
-           toBase(minor, currency) -> base | null, today, essentialMonthly }
+           toBase(minor, currency) -> base | null, today, essentialMonthly,
+           emergencyTargetFor(months) -> base: survival spending over that many months (same as the reserve) }
 */
-export function goalsOverview({ goals, allocations, accounts, accountValues, toBase, today, essentialMonthly = 0 }) {
+export function goalsOverview({ goals, allocations, accounts, accountValues, toBase, today, essentialMonthly = 0, emergencyTargetFor }) {
   const { byGoalAccount, byAccount } = allocationTotals(allocations, { asOf: today });
 
   // Over-allocation (AR-8.3): allocations stay as entered; coverage is pro-rata to what's really there.
@@ -67,7 +78,8 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
     const planTotal = plan.reduce((s, i) => s + (i.amountMinor || 0), 0);
     const paid = plan.reduce((s, i) => s + (i.actualMinor || 0), 0);
     const target = planTotal > 0 ? planTotal
-      : g.type === 'emergency' && g.targetMonthsOfExpenses && !g.targetMinor ? g.targetMonthsOfExpenses * essentialMonthly
+      : g.type === 'emergency' && g.targetMonthsOfExpenses && !g.targetMinor
+        ? (emergencyTargetFor ? emergencyTargetFor(g.targetMonthsOfExpenses) : g.targetMonthsOfExpenses * essentialMonthly)
       : g.targetMinor || 0;
     const stillToPay = planTotal > 0 ? plan.reduce((s, i) => s + Math.max(0, (i.amountMinor || 0) - (i.actualMinor || 0)), 0) : target;
     const remaining = Math.max(0, stillToPay - covered);
@@ -75,9 +87,10 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
     const pct = target > 0 ? funded / target : 0;
 
     // AR-8.9 required monthly to hit the date; AR-8.8 estimated completion from the plan or recent pace.
+    const due = g.type === 'sinking' ? nextDue(g.targetDate, today) : g.targetDate;
     let requiredMonthly = null;
-    if (g.targetDate && remaining > 0) {
-      const months = Math.max(1, (Number(g.targetDate.slice(0, 4)) * 12 + Number(g.targetDate.slice(5, 7))) - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7))));
+    if (due && remaining > 0) {
+      const months = Math.max(1, (Number(due.slice(0, 4)) * 12 + Number(due.slice(5, 7))) - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7))));
       requiredMonthly = ceilDiv(remaining, months);
     }
     const pace = g.plannedMonthlyMinor > 0 ? g.plannedMonthlyMinor : recentPace(allocations, g.id, today, accounts, toBase);
@@ -86,11 +99,11 @@ export function goalsOverview({ goals, allocations, accounts, accountValues, toB
     else if (pace > 0) estCompletion = addMonths(monthOf(today), ceilDiv(remaining, pace));
     const onTrack = target === 0 ? null
       : remaining === 0 ? true
-      : !g.targetDate ? pace > 0
-      : estCompletion && estCompletion !== 'done' ? estCompletion <= monthOf(g.targetDate) : false;
+      : !due ? pace > 0
+      : estCompletion && estCompletion !== 'done' ? estCompletion <= monthOf(due) : false;
 
     return {
-      goal: g, target, saved, covered, manual, paid, funded, remaining, pct: Math.min(1, pct), overshoot: Math.max(0, covered - stillToPay),
+      goal: g, due, target, saved, covered, manual, paid, funded, remaining, pct: Math.min(1, pct), overshoot: Math.max(0, covered - stillToPay),
       requiredMonthly, pace, estCompletion, onTrack, perAccount,
       monthsCovered: g.type === 'emergency' && essentialMonthly > 0 ? covered / essentialMonthly : null,
       nonLiquid: g.type === 'emergency' && perAccount.some((p) => p.account && !p.account.liquid) // AR-8.10 warning

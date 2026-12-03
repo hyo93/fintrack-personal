@@ -18,6 +18,7 @@ export const SECONDARY = [
   ['budget', 'Budget', 'chart'],
   ['recurring', 'Recurring', 'repeat'],
   ['contracts', 'Contracts', 'briefcase'],
+  ['allocate', 'Split income', 'transfer'],
   ['goals', 'Goals', 'target'],
   ['reports', 'Reports', 'file'],
   ['settings', 'Settings', 'settings']

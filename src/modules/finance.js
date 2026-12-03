@@ -12,7 +12,8 @@ import { formatAmount } from '../core/money.js';
 import { contractLedger, amountStillDue, canMove, CONTRACT_STATUS, contractHistory } from '../core/contracts.js';
 import { projectCashflow, runway } from '../core/forecast.js';
 import { isLoan } from '../core/accounts.js';
-import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES } from '../core/goals.js';
+import { goalsOverview, freeToAllocate, allocationTotals, GOAL_TYPES, nextDue } from '../core/goals.js';
+import { DEFAULT_PLAN, EARMARK_KEYS, gapUntilNextPay, recommendSplit, monthsUntil } from '../core/allocation.js';
 import { monthlyCommitments } from '../core/commitments.js';
 import { liquidityTier, monthlyBurn, signOffReserve, spentOver, signOffScenario, noIncomeTable, workStatus, trailing12, debtRatios } from '../core/position.js';
 import { periodMonths, cashflowByMonth } from '../core/reports.js';
@@ -630,8 +631,11 @@ export function goalsState(repo, today = todayISO(), { sheet = netWorthAt(repo, 
   const accountValues = new Map(sheet.items.map((i) => [i.account.id, i.native]));
   const toBaseNow = (m, c) => toBase(m, c, today)?.baseMinor ?? null;
   const essentialMonthly = em ?? burnFor(repo, today).total; // D2: emergency fund sized on monthly burn
+  // An auto-sized emergency fund uses the same survival spending as the emergency reserve, so the two agree.
+  let proj = null;
+  const emergencyTargetFor = (n) => spentOver(proj ||= reserveProjection(repo, today), n);
   const overview = goalsOverview({
-    goals: repo.all('goals'), allocations: repo.all('goalAllocations'), accounts, accountValues, toBase: toBaseNow, today, essentialMonthly
+    goals: repo.all('goals'), allocations: repo.all('goalAllocations'), accounts, accountValues, toBase: toBaseNow, today, essentialMonthly, emergencyTargetFor
   });
   return { ...overview, accountValues, free: freeToAllocate({ accounts, accountValues, byAccount: overview.byAccount, toBase: toBaseNow }), essentialMonthly };
 }
@@ -647,15 +651,15 @@ export async function saveGoal(repo, form) {
   if (costPlan.some((i) => i.date && !isValidDate(i.date))) throw new LedgerError('Check the cost plan dates');
   const planTotal = costPlan.reduce((s, i) => s + i.amountMinor, 0);
   const autoEmergency = form.type === 'emergency' && form.targetMonthsOfExpenses && !form.targetMinor;
-  // A cost plan with amounts still unknown (zero) is allowed: fill them in later.
-  if (!autoEmergency && !costPlan.length && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount, or a cost plan');
+  // A cost plan with amounts still unknown (zero) is allowed: fill them in later. Long-term savings needs no target.
+  if (!autoEmergency && form.type !== 'investment' && !costPlan.length && (!Number.isSafeInteger(form.targetMinor) || form.targetMinor <= 0)) throw new LedgerError('Enter a target amount, or a cost plan');
   if (form.targetDate && !isValidDate(form.targetDate)) throw new LedgerError('Choose a valid target date');
   if (form.plannedMonthlyMinor != null && form.plannedMonthlyMinor < 0) throw new LedgerError('Monthly plan can’t be negative');
   if (form.savedManualMinor != null && (!Number.isSafeInteger(form.savedManualMinor) || form.savedManualMinor < 0)) throw new LedgerError('Saved amount can’t be negative');
   const prev = form.id ? repo.get('goals', form.id) : null;
   return repo.put('goals', {
     ...(prev || {}), id: form.id, name: form.name.trim(), type: form.type,
-    costPlan, targetMinor: autoEmergency ? 0 : planTotal || form.targetMinor, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
+    costPlan, targetMinor: autoEmergency ? 0 : planTotal || form.targetMinor || 0, targetMonthsOfExpenses: form.type === 'emergency' ? Number(form.targetMonthsOfExpenses) || 0 : 0,
     targetDate: form.targetDate || null, plannedMonthlyMinor: form.plannedMonthlyMinor || 0,
     savedManualMinor: form.savedManualMinor ?? prev?.savedManualMinor ?? 0,
     priority: form.priority ?? prev?.priority ?? repo.all('goals').length + 1, archived: prev?.archived ?? false
@@ -778,6 +782,11 @@ export function burnFor(repo, today = todayISO(), commitments = commitmentsFor(r
   return monthlyBurn({ commitments, essentialVariable: essentialVariableFor(repo, today) });
 }
 
+// Survival spending with no contract (loans, bills, essentials), baby-plan costs left out: what the emergency reserve covers.
+function reserveProjection(repo, today, input = forecastInputs(repo, today), burn = burnFor(repo, today)) {
+  return projectCashflow({ ...input, variableMonthly: burn.essentialVariable, scenario: 'base', months: 60, includeContracts: false, adjustments: [] });
+}
+
 export function positionFor(repo, today = todayISO(), { extra = [] } = {}) {
   const settings = repo.get('settings', 'settings');
   const { categories, toBase } = lookups(repo);
@@ -804,9 +813,14 @@ export function positionFor(repo, today = todayISO(), { extra = [] } = {}) {
   const reserveProj = projectCashflow({ ...survivalInput, adjustments: extra });
   const earmarked = goals.rows.filter((g) => g.goal.type !== 'emergency' && !g.goal.archived)
     .reduce((s, g) => s + g.perAccount.filter((pa) => pa.account?.liquid && !pa.short).reduce((t, pa) => t + pa.base, 0), 0);
+  // Once income is being split, emergency cash is what's set aside in the emergency fund, not all spare cash:
+  // the rest is living money until the next payment, or free to spend.
+  const planned = settings.allocation?.enabled;
+  const emergencyCovered = goals.rows.filter((g) => g.goal.type === 'emergency' && !g.goal.archived).reduce((s, g) => s + g.covered, 0);
   const reserve = signOffReserve({
     cash: input.openingCash - extra.filter((x) => x.date <= today && !x.monthly).reduce((s, x) => s + x.amount, 0),
-    earmarked, minMonths, targetMonths, needMin: spentOver(reserveProj, minMonths), needTarget: spentOver(reserveProj, targetMonths)
+    earmarked, minMonths, targetMonths, needMin: spentOver(reserveProj, minMonths), needTarget: spentOver(reserveProj, targetMonths),
+    emergencyCash: planned ? emergencyCovered : undefined
   });
   const spendPerMonth = Math.round(spentOver(noIncome, targetMonths) / targetMonths);
   const survivalPerMonth = Math.round(spentOver(survival, targetMonths) / targetMonths);
@@ -1055,4 +1069,192 @@ export function upcomingLarge(repo, today = todayISO(), { days = 60, minMinor = 
   return forecast(repo, 'base', { today, months: 3 }).lines
     .filter((l) => ['fixed', 'planned'].includes(l.kind) && l.amount <= -minMinor && l.date && l.date >= today && l.date <= to)
     .sort((x, y) => x.date.localeCompare(y.date));
+}
+
+// Splitting income (owner plan, 2026-12-03) ---------------------------------------
+// A split earmarks money for goals; it never moves or spends money unless the owner moves a line to another account.
+
+export const planSettings = (repo) => ({ ...DEFAULT_PLAN, ...repo.get('settings', 'settings').allocation });
+
+export async function savePlanSettings(repo, { defaultGapMonths, investPct }) {
+  const s = repo.get('settings', 'settings');
+  const gap = Math.max(1, Math.min(12, Math.round(Number(defaultGapMonths)) || DEFAULT_PLAN.defaultGapMonths));
+  const pct = Math.max(0, Math.min(100, Math.round(Number(investPct))));
+  if (!Number.isFinite(pct)) throw new LedgerError('Enter a share between 0 and 100');
+  return repo.put('settings', { ...s, allocation: { ...s.allocation, defaultGapMonths: gap, investPct: pct } });
+}
+
+// What landed in a liquid MYR account: the part a split can work with.
+export function receivedInto(repo, t) {
+  const e = t.entry || {};
+  const account = repo.get('accounts', e.accountId);
+  const p = t.postings.find((x) => x.accountId === e.accountId && x.amountMinor > 0);
+  if (!account || !account.liquid || account.currency !== 'MYR' || !p) return null;
+  return { account, amountMinor: p.amountMinor };
+}
+
+// Payments from the last two months not split yet (small income like interest is left out).
+export function incomeToSplit(repo, today = todayISO(), { days = 60, minMinor = 100_000 } = {}) {
+  const split = new Set(repo.all('incomePlans').map((x) => x.txId).filter(Boolean));
+  const from = addDays(today, -days);
+  return repo.all('transactions')
+    .filter((t) => isLive(t) && ['income', 'contract_receipt'].includes(t.type) && t.date >= from && t.date <= today && !split.has(t.id))
+    .map((t) => ({ tx: t, ...receivedInto(repo, t) }))
+    .filter((x) => x.account && x.amountMinor >= minMinor)
+    .sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+}
+
+/*
+ Everything a split is decided from, as of today. `amount`: the payment being split, already in the account.
+ `excludePlan`: when editing, that split's own earmarks count as not made yet, so its lines can be decided again.
+*/
+export function splitContext(repo, today = todayISO(), { p = positionFor(repo, today), amount = 0, excludePlan = null } = {}) {
+  const plan = planSettings(repo);
+  const input = p.runway.input;
+  const gap = gapUntilNextPay(input.contracts, today, plan.defaultGapMonths);
+  // Normal spending until the next payment, baby-plan costs left out (the baby fund pays those).
+  const living = projectCashflow({ ...input, adjustments: [], scenario: 'base', months: 60, includeContracts: false });
+  const gapNeed = spentOver(living, gap.months);
+  const ownLines = (excludePlan?.lines || []).filter((l) => EARMARK_KEYS.includes(l.key));
+  const own = (key, goalId) => ownLines.filter((l) => l.key === key && (!goalId || l.goalId === goalId)).reduce((s, l) => s + l.amountMinor, 0);
+  const rows = p.goals.rows.filter((r) => !r.goal.archived);
+  const emergencyRows = rows.filter((r) => r.goal.type === 'emergency');
+  const freeNow = p.goals.free + own('emergency') + own('baby') + own('sinking') + own('invest');
+  const b = p.baby;
+  const investRow = rows.find((r) => r.goal.type === 'investment');
+  return {
+    plan, gap, gapNeed, freeNow, freeBefore: freeNow - amount, cash: p.cash.total,
+    emergency: {
+      current: emergencyRows.reduce((s, r) => s + r.covered, 0) - own('emergency'),
+      minimum: p.reserve.minimum, target: p.reserve.target, minMonths: p.reserve.minMonths, targetMonths: p.reserve.targetMonths,
+      goalId: emergencyRows[0]?.goal.id || null
+    },
+    baby: b ? { goalId: b.goal.id, name: b.goal.name, remaining: b.remaining + own('baby', b.goal.id), monthsToDue: monthsUntil(today, b.goal.targetDate), target: b.target, funded: b.funded - own('baby', b.goal.id) } : null,
+    sinking: rows.filter((r) => r.goal.type === 'sinking').map((r) => ({
+      goalId: r.goal.id, name: r.goal.name, remaining: r.remaining + own('sinking', r.goal.id), monthsToDue: monthsUntil(today, r.due), due: r.due, target: r.target, funded: r.funded - own('sinking', r.goal.id)
+    })),
+    invest: { goalId: investRow?.goal.id || null, name: investRow?.goal.name || GOAL_TYPES.investment, funded: (investRow?.funded || 0) - own('invest') }
+  };
+}
+
+export function recommendFor(c, amount) {
+  return recommendSplit({ amount, freeBefore: c.freeBefore, gapNeed: c.gapNeed, gapMonths: c.gap.months, emergency: c.emergency, baby: c.baby, sinking: c.sinking, investPct: c.plan.investPct })
+    .map((l) => ({ ...l, goalId: l.goalId || (l.key === 'emergency' ? c.emergency.goalId : l.key === 'invest' ? c.invest.goalId : null) }));
+}
+
+function checkLines(lines, total) {
+  const clean = lines.map((l) => ({ key: l.key, goalId: l.goalId || null, amountMinor: l.amountMinor || 0, recommendedMinor: l.recommendedMinor ?? null }));
+  if (clean.some((l) => !['living', 'free', ...EARMARK_KEYS].includes(l.key))) throw new LedgerError('Unknown part of the split');
+  if (clean.some((l) => !Number.isSafeInteger(l.amountMinor) || l.amountMinor < 0)) throw new LedgerError('Amounts must be zero or more');
+  if (clean.reduce((s, l) => s + l.amountMinor, 0) > total) throw new LedgerError('The split adds up to more than the payment');
+  // Baby and sinking lines always come from an existing goal.
+  if (clean.some((l) => ['baby', 'sinking'].includes(l.key) && l.amountMinor > 0 && !l.goalId)) throw new LedgerError('That goal no longer exists');
+  return clean;
+}
+
+const roomIn = (repo, accountId) => {
+  const st = goalsState(repo);
+  return (st.accountValues.get(accountId) || 0) - (allocationTotals(repo.all('goalAllocations')).byAccount.get(accountId) || 0);
+};
+const myr = (repo, m) => formatAmount(m, { symbol: lookups(repo).currencies.get('MYR')?.symbol || 'RM', exponent: 2 });
+
+// Emergency fund and long-term savings are created the first time a split needs them.
+async function ensureGoal(repo, key) {
+  if (key === 'emergency') {
+    const existing = repo.all('goals').find((g) => g.type === 'emergency' && !g.archived);
+    return existing || saveGoal(repo, { name: GOAL_TYPES.emergency, type: 'emergency', targetMonthsOfExpenses: planReserveMonths(repo), targetMinor: 0 });
+  }
+  if (key === 'invest') {
+    const existing = repo.all('goals').find((g) => g.type === 'investment' && !g.archived);
+    return existing || saveGoal(repo, { name: GOAL_TYPES.investment, type: 'investment', targetMinor: 0 });
+  }
+  throw new LedgerError('That goal no longer exists');
+}
+const planReserveMonths = (repo) => repo.get('settings', 'settings').reserve?.targetMonths ?? 6;
+
+export async function saveIncomePlan(repo, { txId = null, date = todayISO(), accountId, amountMinor, lines }) {
+  const account = repo.get('accounts', accountId);
+  if (!account || !account.liquid) throw new LedgerError('Choose the account the money is in');
+  if (account.currency !== 'MYR') throw new LedgerError('Splits work on ringgit accounts');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new LedgerError('Enter the amount received');
+  if (txId && repo.all('incomePlans').some((x) => x.txId === txId)) throw new LedgerError('This payment is already split. Open that split to change it.');
+  const clean = checkLines(lines, amountMinor);
+  const earmarks = clean.filter((l) => EARMARK_KEYS.includes(l.key) && l.amountMinor > 0);
+  // Check the account has room first, so a split can't end up half-saved.
+  const room = roomIn(repo, accountId);
+  const need = earmarks.reduce((s, l) => s + l.amountMinor, 0);
+  if (need > room) throw new LedgerError(`${account.name} has ${myr(repo, Math.max(0, room))} not yet set aside, less than the ${myr(repo, need)} this split sets aside`);
+  for (const l of earmarks) {
+    if (!l.goalId) l.goalId = (await ensureGoal(repo, l.key)).id;
+    await allocateToGoal(repo, { goalId: l.goalId, accountId, amountMinor: l.amountMinor, note: 'Income split' });
+  }
+  const s = repo.get('settings', 'settings');
+  if (!s.allocation?.enabled) await repo.put('settings', { ...s, allocation: { ...s.allocation, enabled: true } });
+  return repo.put('incomePlans', { txId, date, accountId, amountMinor, lines: clean.map((l) => ({ ...l, accountId, done: false })) });
+}
+
+// Change the amounts of a split: only the earmarks move, never a transaction.
+export async function updateIncomePlan(repo, id, amounts) {
+  const plan = repo.get('incomePlans', id);
+  if (!plan) throw new LedgerError('That split no longer exists');
+  const next = checkLines(plan.lines.map((l, i) => ({ ...l, amountMinor: amounts[i] ?? l.amountMinor })), plan.amountMinor)
+    .map((l, i) => ({ ...plan.lines[i], amountMinor: l.amountMinor }));
+  const deltas = next.map((l, i) => (EARMARK_KEYS.includes(l.key) ? l.amountMinor - plan.lines[i].amountMinor : 0));
+  // Room per account for the increases, after this split's own decreases are released.
+  const need = new Map();
+  next.forEach((l, i) => { need.set(l.accountId, (need.get(l.accountId) || 0) + deltas[i]); });
+  for (const [accountId, n] of need) {
+    if (n > 0 && n > roomIn(repo, accountId)) throw new LedgerError(`${repo.get('accounts', accountId)?.name || 'That account'} doesn’t have ${myr(repo, n)} more that isn’t set aside`);
+  }
+  const { byGoalAccount } = allocationTotals(repo.all('goalAllocations'));
+  for (const [i, l] of next.entries()) {
+    if (deltas[i] >= 0 || !l.goalId) continue;
+    const held = byGoalAccount.get(`${l.goalId}|${l.accountId}`) || 0;
+    const r = Math.min(-deltas[i], held);
+    if (r > 0) await releaseFromGoal(repo, { goalId: l.goalId, accountId: l.accountId, amountMinor: r, note: 'Income split changed' });
+  }
+  for (const [i, l] of next.entries()) {
+    if (deltas[i] <= 0) continue;
+    if (!l.goalId) l.goalId = (await ensureGoal(repo, l.key)).id;
+    await allocateToGoal(repo, { goalId: l.goalId, accountId: l.accountId, amountMinor: deltas[i], note: 'Income split changed' });
+    l.done = false;
+  }
+  return repo.put('incomePlans', { ...plan, lines: next });
+}
+
+// Confirm a line is where it belongs. With toAccountId, the money is moved there first (a transfer between own accounts).
+export async function completePlanLine(repo, id, index, { toAccountId } = {}) {
+  const plan = repo.get('incomePlans', id);
+  const l = plan?.lines[index];
+  if (!l || !EARMARK_KEYS.includes(l.key) || !l.amountMinor) throw new LedgerError('Nothing to move for that line');
+  let accountId = l.accountId;
+  if (toAccountId && toAccountId !== l.accountId) {
+    await releaseFromGoal(repo, { goalId: l.goalId, accountId: l.accountId, amountMinor: l.amountMinor, note: 'Moving to another account' });
+    try {
+      await allocateToGoal(repo, { goalId: l.goalId, accountId: toAccountId, amountMinor: l.amountMinor, transferFromAccountId: l.accountId, note: 'Income split' });
+    } catch (e) {
+      await allocateToGoal(repo, { goalId: l.goalId, accountId: l.accountId, amountMinor: l.amountMinor, note: 'Income split' });
+      throw e;
+    }
+    accountId = toAccountId;
+  }
+  const lines = plan.lines.map((x, i) => (i === index ? { ...x, accountId, done: true } : x));
+  return repo.put('incomePlans', { ...plan, lines });
+}
+
+// Undo a split: its earmarks go back to free cash; transactions are untouched.
+export async function deleteIncomePlan(repo, id) {
+  const plan = repo.get('incomePlans', id);
+  if (!plan) return null;
+  const { byGoalAccount } = allocationTotals(repo.all('goalAllocations'));
+  for (const l of plan.lines) {
+    if (!EARMARK_KEYS.includes(l.key) || !l.goalId || !l.amountMinor) continue;
+    const k = `${l.goalId}|${l.accountId}`;
+    const r = Math.min(l.amountMinor, byGoalAccount.get(k) || 0);
+    if (r > 0 && repo.get('goals', l.goalId)) {
+      await releaseFromGoal(repo, { goalId: l.goalId, accountId: l.accountId, amountMinor: r, note: 'Income split undone' });
+      byGoalAccount.set(k, byGoalAccount.get(k) - r);
+    }
+  }
+  return repo.remove('incomePlans', id);
 }

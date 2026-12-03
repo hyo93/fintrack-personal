@@ -9,7 +9,7 @@ import {
 } from '../finance.js';
 import { money, select, accountSelect, emptyState, progress } from '../ui.js';
 
-const ICON = { emergency: 'shield', baby: 'target', renovation: 'home', investment: 'trending', general: 'wallet' };
+const ICON = { emergency: 'shield', baby: 'target', sinking: 'repeat', renovation: 'home', investment: 'trending', general: 'wallet' };
 
 export function renderGoals(main, ctx) {
   const [first, second] = ctx.params.path;
@@ -55,12 +55,12 @@ function renderList(main, ctx) {
         h('div', { class: 'grow stack-sm' },
           h('div', { class: 'row-between' },
             h('span', { class: 'tx-title', text: g.name }),
-            h('span', { class: 'amount small' }, h('strong', { text: fmt(r.funded) }), h('span', { class: 'muted', text: ` / ${fmt(r.target)}` }))),
+            h('span', { class: 'amount small' }, h('strong', { text: fmt(r.target ? r.funded : r.covered) }), r.target > 0 && h('span', { class: 'muted', text: ` / ${fmt(r.target)}` }))),
           bar,
           h('div', { class: `tx-sub ${r.onTrack === false ? 'tone-warning' : ''}`, text: [
             r.monthsCovered != null ? `Covers ${r.monthsCovered.toFixed(1)} months of essentials` : null,
-            g.targetDate ? `by ${formatDate(g.targetDate, { month: 'short', year: 'numeric' })}` : null,
-            statusLine(r, fmt)].filter(Boolean).join(' · ') }),
+            r.due ? `${g.type === 'sinking' ? 'next due' : 'by'} ${formatDate(r.due, { month: 'short', year: 'numeric' })}` : null,
+            r.target ? statusLine(r, fmt) : 'Grows from income splits'].filter(Boolean).join(' · ') }),
           r.covered < r.saved && h('div', { class: 'tx-sub tone-warning', text: `${fmt(r.saved - r.covered)} set aside isn’t in the account any more` }))));
   };
 
@@ -132,11 +132,17 @@ function renderForm(main, ctx, id) {
       h('span', { class: 'field-hint block', text: st.essentialMonthly ? `Essentials are about ${money(st.essentialMonthly, 'MYR', lk.currencies)}/month.` : 'Set a budget or record a month of essential spending first.' }))),
     field({ label: 'Months of essentials', input: months }).el);
   const targetField = field({ label: 'Target amount', input: target });
+  const sinkingHint = h('p', { class: 'field-hint', text: 'A yearly cost such as road tax, car insurance, house insurance, assessment or a car service. Enter one year’s amount and the next due date; after that date the goal rolls on to the same date next year. When you pay it, Release the money here and record the expense.' });
+  const dateField = field({ label: '', input: date });
+  const dateLabel = dateField.el.querySelector('label');
   const sync = () => {
     // The plan replaces the target only for a baby goal, or when the user actually entered plan amounts.
     const usePlan = type.value === 'baby' || plan.some((i) => i.amountMinor > 0);
     planBox.hidden = !usePlan;
     autoRow.hidden = type.value !== 'emergency';
+    sinkingHint.hidden = type.value !== 'sinking';
+    dateLabel.textContent = type.value === 'baby' ? 'Due date' : type.value === 'sinking' ? 'Next due date' : 'Target date (optional)';
+    targetField.el.querySelector('label').textContent = type.value === 'investment' ? 'Target amount (optional)' : type.value === 'sinking' ? 'Amount per year' : 'Target amount';
     months.closest('.field').hidden = !auto.checked;
     targetField.el.hidden = (type.value === 'emergency' && auto.checked) || usePlan;
   };
@@ -152,8 +158,8 @@ function renderForm(main, ctx, id) {
   const form = h('form', { class: 'tx-form', novalidate: true },
     field({ label: 'Type', input: type }).el,
     field({ label: 'Name', input: name }).el,
-    autoRow, targetField.el, planBox,
-    h('div', { class: 'grid-2' }, field({ label: startType === 'baby' ? 'Due date' : 'Target date (optional)', input: date }).el, field({ label: 'Plan to add each month', input: planned }).el),
+    autoRow, targetField.el, sinkingHint, planBox,
+    h('div', { class: 'grid-2' }, dateField.el, field({ label: 'Plan to add each month', input: planned }).el),
     err,
     h('div', { class: 'form-actions' }, save,
       prev && h('div', { class: 'btn-row secondary-actions' }, h('button', { class: 'btn btn-secondary btn-danger-text', type: 'button', onClick: async () => {
@@ -249,7 +255,7 @@ function renderDetail(main, ctx, id) {
       h('div', { class: 'row-between' },
         h('p', { class: 'amount amount-lg', text: fmt(r.funded) }),
         h('a', { class: 'btn btn-secondary btn-sm', href: `#/goals/${id}/edit` }, icon('edit'), 'Edit')),
-      h('p', { class: 'muted small', text: `of ${fmt(r.target)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ''} · ${Math.round(r.pct * 100)}%` }),
+      h('p', { class: 'muted small', text: r.target ? `of ${fmt(r.target)}${r.due ? ` ${g.type === 'sinking' ? 'next due' : 'by'} ${formatDate(r.due)}` : ''} · ${Math.round(r.pct * 100)}%` : 'No target: grows from income splits' }),
       progress(r.pct, r.onTrack === false ? 'near' : 'ok'),
       r.paid > 0 && h('p', { class: 'small muted', text: `${fmt(r.covered)} saved + ${fmt(r.paid)} already paid` }),
       h('div', { class: 'row-between' },

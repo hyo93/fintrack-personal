@@ -2,7 +2,7 @@
 // Structural changes here are additive only (SYSTEM_ARCHITECTURE §6).
 
 export const DB_NAME = 'fintrack';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 // plain: fields copied unencrypted onto the row so they can be indexed.
 export const STORES = {
@@ -24,6 +24,7 @@ export const STORES = {
   contracts: {},
   goals: {},
   goalAllocations: {},
+  incomePlans: {},
   snapshots: { plain: ['month'] },
   auditLog: { plain: ['ts'] },
   migrationArchive: {}

@@ -6,7 +6,7 @@ import { todayISO, formatDate, addDays } from '../../core/dates.js';
 import { CONTRACT_STATUS, canMove } from '../../core/contracts.js';
 import { isLive } from '../../core/ledger.js';
 import {
-  lookups, contractState, contractHistoryFor, saveContract, moveContract, recordContractPayment, deleteContract, LedgerError
+  lookups, contractState, contractHistoryFor, saveContract, moveContract, recordContractPayment, deleteContract, receivedInto, LedgerError
 } from '../finance.js';
 import { money, select, accountSelect, emptyState, segmented, categoryOptions } from '../ui.js';
 
@@ -278,7 +278,11 @@ function paymentForm(ctx, lk, c, st) {
         coveredMinor: !coveredField.el.hidden && covered.value ? parseAmount(covered.value) : undefined, settle: settle.checked,
         differenceCategoryId: diffCat.value, clientRequestId
       });
-      toast(settle.checked ? 'Payment recorded. Contract received.' : 'Partial payment recorded');
+      // Offer to decide straight away what the money is for.
+      const paid = repo.all('transactions').find((t) => t.clientRequestId === clientRequestId);
+      toast(settle.checked ? 'Payment recorded. Contract received.' : 'Partial payment recorded', {
+        timeout: 12000, action: paid && receivedInto(repo, paid) ? { label: 'Split it', fn: () => ctx.navigate(`#/allocate/new?tx=${paid.id}`) } : null
+      });
       ctx.rerender();
     } catch (ex) {
       if (ex instanceof LedgerError || ex instanceof MoneyError) err.textContent = ex.message; else throw ex;

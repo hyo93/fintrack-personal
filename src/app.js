@@ -18,13 +18,14 @@ import { renderWealth, renderInvestments } from './modules/wealth/view.js';
 import { renderContracts } from './modules/contracts/view.js';
 import { renderForecast } from './modules/forecast/view.js';
 import { renderGoals } from './modules/goals/view.js';
+import { renderAllocate } from './modules/allocate/view.js';
 import { renderReports } from './modules/reports/view.js';
 import { renderCommitments } from './modules/commitments/view.js';
 import { renderWhatIf } from './modules/whatif/view.js';
 import { renderReview } from './modules/review/view.js';
 import { startAutoSync } from './modules/sync/service.js';
 
-export const APP_VERSION = '1.7.3';
+export const APP_VERSION = '1.8.0';
 
 const ROUTES = {
   home: renderHome,
@@ -40,6 +41,7 @@ const ROUTES = {
   fx: renderFx,
   contracts: renderContracts,
   goals: renderGoals,
+  allocate: renderAllocate,
   reports: renderReports,
   commitments: renderCommitments,
   whatif: renderWhatIf,

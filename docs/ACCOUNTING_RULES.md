@@ -258,6 +258,14 @@ Runway incl. obligations = months until closing_cash < 0 when the projection
 
 Both are shown. The headline is the second ("If no new contract, you can last ~X.X months"), with one decimal. If cash never runs out within 12 months, show "12+ months" and extend the calculation up to 60 months.
 
+## 11a. Splitting income (v1.8, owner plan 2026-12-03)
+
+- A split decides what a payment that has **already arrived** is for. Expected or unconfirmed contracts are never split or counted.
+- Order: (1) living costs until the next confirmed/earned payment (default 3 months when none), from the no-contract projection without goal cost plans; cash no goal has claimed counts first · (2) emergency fund up to the reserve minimum · (3) baby fund: remaining × gap ÷ months to due (all of it when due before the next payment) · (4) sinking funds, same rule (12 months when undated; a passed date rolls to next year) · (5) emergency fund up to the reserve target · (6) the rest: `investPct` (default 70%) to long-term investment/savings, the remainder free to spend.
+- Lines 2–6 (except free) are goal earmarks (§8): not expenses, not assets, never counted twice. Living and free stay as ordinary cash.
+- Free to spend = liquid cash no goal has claimed − living costs until the next payment (never negative).
+- Once a split exists, emergency cash for the reserve status is the emergency fund's earmarks; an auto-sized emergency fund's target equals the reserve target.
+
 ## 12. Rounding & display
 
 - Display: `RM 1,234.56`. Negatives as `−RM 1,234.56`, in red only for genuinely negative values (shortfalls, losses), not for normal expenses.

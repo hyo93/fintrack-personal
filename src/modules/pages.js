@@ -4,7 +4,7 @@ import { formatDateTime } from '../core/format.js';
 import { backupStatus } from '../core/backup-status.js';
 import { exportFlow } from './backup/dialogs.js';
 import { SECONDARY } from './shell.js';
-import { lookups, positionFor, netWorthAt, commitmentsStatus } from './finance.js';
+import { lookups, positionFor, netWorthAt, commitmentsStatus, splitContext, incomeToSplit } from './finance.js';
 import { projectCashflow } from '../core/forecast.js';
 import { runwayGauge, reserveMeter, cashCurve, workTimeline } from '../components/viz.js';
 import { compact, stackedBar } from '../components/chart.js';
@@ -67,6 +67,7 @@ export async function renderHome(main, ctx) {
     ...alerts,
     h('div', { class: 'dash' },
       statusTile(p, fmt, base),
+      freeCashTile(repo, p, fmt, today),
       runwayTile(p, fmt),
       reserveTile(p, fmt),
       timelineTile(repo, p, today, dueOf),
@@ -121,6 +122,31 @@ function statusTile(p, fmt, base) {
     h('div', { class: 'btn-row' },
       h('a', { class: 'btn btn-secondary btn-sm', href: '#/forecast' }, 'Can I sign off?'),
       h('a', { class: 'btn btn-secondary btn-sm', href: '#/whatif' }, 'What if I spend…')));
+}
+
+// Total cash isn't free-to-spend cash: some is set aside for goals, some is needed until the next payment.
+function freeCashTile(repo, p, fmt, today) {
+  const c = splitContext(repo, today, { p });
+  const pending = incomeToSplit(repo, today);
+  const setAside = Math.max(0, c.cash - c.freeNow);
+  const living = Math.min(c.gapNeed, Math.max(0, c.freeNow));
+  const free = Math.max(0, c.freeNow - c.gapNeed);
+  const gapLabel = c.gap.date ? `until ${formatDate(c.gap.date, { day: 'numeric', month: 'short' })}` : `${c.gap.months} months`;
+  return tile('t-free', pending.length ? `#/allocate/new?tx=${pending[0].tx.id}` : '#/allocate', 'Cash ≠ free to spend',
+    h('div', { class: 'tile-big-row' },
+      h('span', { class: 'tile-big amount', text: fmt(free) }), h('span', { class: 'tx-sub', text: `free of ${fmt(c.cash)}` })),
+    c.cash > 0 && stackedBar({
+      segments: [
+        { label: 'Set aside', value: setAside, color: 'var(--series-1)' },
+        { label: 'Living', value: living, color: 'var(--series-2)' },
+        { label: 'Free', value: free, color: 'var(--series-4)' }],
+      format: fmt, ariaLabel: `Cash ${fmt(c.cash)}: ${fmt(setAside)} set aside for goals, ${fmt(living)} for living costs ${gapLabel}, ${fmt(free)} free to spend`
+    }),
+    h('div', { class: 'tile-stats' },
+      stat('Set aside for goals', fmt(setAside)),
+      stat(`Living costs ${gapLabel}`, fmt(living), living < c.gapNeed ? 'neg' : '')),
+    living < c.gapNeed && h('p', { class: 'tx-sub tone-warning', text: `${fmt(c.gapNeed - living)} short of living costs ${gapLabel}` }),
+    pending.length > 0 && h('p', { class: 'tx-sub' }, h('strong', { text: `${fmt(pending[0].amountMinor)} received ${formatDate(pending[0].tx.date, { day: 'numeric', month: 'short' })} isn’t split yet` }), pending.length > 1 ? ` (+${pending.length - 1} more)` : '', ' · tap to split'));
 }
 
 function runwayTile(p, fmt) {
